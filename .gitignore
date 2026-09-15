@@ -1,5 +1,6 @@
 *.json
 
+
 # Maven and build output
 build/
 target/
