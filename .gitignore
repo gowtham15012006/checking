@@ -1,0 +1,13 @@
+*.json
+
+# Maven and build output
+build/
+target/
+dependency-reduced-pom.xml
+*.class
+
+# IDE and generated files
+.idea/
+*.iml
+.flattened-pom.xml
+*.log

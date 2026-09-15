@@ -1,0 +1,539 @@
+/* =====================================================================
+   dark.css -- Signals standalone UI
+   =====================================================================
+   A trimmed subset of the product's dark theme: only the rules the
+   Signals band and its windows actually consume, plus a few .harness-*
+   rules for the scaffolding around them.
+
+   The SIGNALS RIBBON block at the bottom of this file is the part that
+   merges back into the product theme verbatim. Everything above it is
+   already there upstream -- do not carry it back.
+   ===================================================================== */
+
+.root {
+    -fx-font-family: "Consolas", "Segoe UI", monospace;
+    -fx-background-color: #1e1e1e;
+    -fx-text-fill: #d4d4d4;
+}
+
+.border-pane,
+.stack-pane,
+.hbox,
+.vbox,
+.pane {
+    -fx-background-color: transparent;
+}
+
+.tool-bar {
+    -fx-background-color: #2d2d2d;
+    -fx-border-color: transparent;
+}
+
+.button,
+.menu-button {
+    -fx-background-color: transparent;
+    -fx-text-fill: #cccccc;
+}
+
+.button:hover {
+    -fx-background-color: #3c3c3c;
+}
+
+.label {
+    -fx-text-fill: #cccccc;
+}
+
+.text-area {
+    -fx-control-inner-background: #1e1e1e;
+    -fx-text-fill: #d4d4d4;
+    -fx-border-color: #2a2a2a;
+    -fx-font-size: 12px;
+}
+
+.context-menu {
+    -fx-background-color: #252526;
+    -fx-border-color: #3c3c3c;
+    -fx-border-width: 1;
+}
+
+.menu-item {
+    -fx-text-fill: #cccccc;
+}
+
+.menu-item:focused {
+    -fx-background-color: #094771;
+}
+
+.menu-item:disabled .label {
+    -fx-text-fill: #7d868f;
+}
+
+.tooltip {
+    -fx-background-color: #252526;
+    -fx-text-fill: #ffffff;
+    -fx-border-color: #3c3c3c;
+    -fx-font-size: 11px;
+}
+
+/* ========== ROW-1 TAB STRIP ========== */
+.ribbon-tab {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-background-radius: 0;
+    -fx-text-fill: #ffffff;
+    -fx-font-weight: bold;
+    -fx-font-size: 12;
+    -fx-padding: 3 16 3 16;
+    -fx-border-width: 0;
+    -fx-cursor: hand;
+}
+
+.ribbon-tab:hover {
+    -fx-background-color: rgba(255, 255, 255, 0.14);
+    -fx-background-radius: 3;
+}
+
+.ribbon-tab:selected {
+    -fx-background-color: #3c3c3c;
+    -fx-background-insets: 0;
+    -fx-background-radius: 3;
+    -fx-text-fill: #ffffff;
+    -fx-border-color: #6a6a6a;
+    -fx-border-radius: 3;
+    -fx-border-width: 1;
+}
+
+.ribbon-tab:selected:hover {
+    -fx-background-color: #3c3c3c;
+}
+
+/* ========== ROW-2 BAND PANEL ========== */
+.menu-panel {
+    -fx-background-color: #2d2d2d;
+}
+
+.menu-toolbar {
+    -fx-background-color: #2d2d2d;
+    -fx-border-color: transparent;
+    -fx-border-width: 0;
+    -fx-padding: 4 8 4 8;
+}
+
+.menu-toolbar .menu-item-button,
+.menu-item-button {
+    -fx-background-color: transparent;
+    -fx-text-fill: #d4d4d4;
+}
+
+.menu-toolbar .menu-item-button:hover,
+.menu-item-button:hover {
+    -fx-background-color: #3c3c3c;
+    -fx-background-radius: 4;
+}
+
+/* ========== RIBBON COMPARTMENTS (shared with the Home band upstream) ====== */
+.ribbon-group {
+    -fx-background-color: transparent;
+    -fx-padding: 0 4 0 4;
+}
+
+.ribbon-group-separator {
+    -fx-background-color: #414b55;
+}
+
+.ribbon-group-caption {
+    -fx-text-fill: #a9b4bf;
+    -fx-font-size: 11px;
+    -fx-padding: 0 2 0 2;
+}
+
+.ribbon-item-button {
+    -fx-background-color: transparent;
+    -fx-background-radius: 4;
+    -fx-text-fill: #e6e6e6;
+    -fx-font-size: 11.5px;
+    -fx-padding: 2 2 2 2;
+    -fx-cursor: hand;
+}
+
+.ribbon-item-button:hover {
+    -fx-background-color: #2e3742;
+}
+
+.ribbon-item-button:pressed,
+.ribbon-item-button:showing {
+    -fx-background-color: #3a4552;
+}
+
+.ribbon-free-space {
+    -fx-background-color: transparent;
+}
+
+/* ========== HARNESS SCAFFOLDING (not part of the product theme) ========== */
+.harness-toggle {
+    -fx-background-color: rgba(255, 255, 255, 0.16);
+    -fx-background-radius: 3;
+    -fx-text-fill: #ffffff;
+    -fx-font-size: 11px;
+    -fx-padding: 2 12 2 12;
+    -fx-cursor: hand;
+}
+
+.harness-toggle:hover,
+.harness-toggle:selected {
+    -fx-background-color: rgba(255, 255, 255, 0.28);
+}
+
+.harness-workspace {
+    -fx-background-color: #212121;
+    -fx-border-color: #333333 transparent #333333 transparent;
+    -fx-border-width: 1 0 1 0;
+}
+
+.harness-console-caption {
+    -fx-background-color: #262b31;
+    -fx-text-fill: #9aa5b1;
+    -fx-font-size: 11px;
+    -fx-font-weight: bold;
+}
+
+.console-area {
+    -fx-font-size: 11.5px;
+}
+
+/* =====================================================================
+   SIGNALS RIBBON  --  merges back into the product dark.css verbatim
+   =====================================================================
+   Same class set as the light block, different palette. See the light
+   theme for what each zone does. The compare zone keeps its green, pitched
+   down to a depth that sits on a #2d2d2d panel instead of glowing off it.
+   ===================================================================== */
+
+/* The band. The 20px of horizontal padding is assumed by
+   RibbonLayout.TOOLBAR_H_INSET, which SignalLayout also uses -- keep this in
+   step with .home-ribbon-toolbar or the 14-unit ratios drift. */
+.signal-ribbon-toolbar {
+    -fx-padding: 4 10 4 10;
+    -fx-spacing: 0;
+}
+
+.signal-ribbon-toolbar > .tool-bar-overflow-button {
+    -fx-padding: 0;
+    -fx-pref-width: 0;
+    -fx-max-width: 0;
+}
+
+.signal-ribbon-toolbar > .tool-bar-overflow-button > .arrow {
+    -fx-padding: 0;
+    -fx-shape: null;
+}
+
+.signal-ribbon-root {
+    -fx-background-color: transparent;
+}
+
+/* ---------------------------------------------------------------------
+   The Select 1 / Select 2 / Compare control.
+
+     .ribbon-compare-select-zone   x2, side by side -> each opens a menu
+     .ribbon-compare-action-zone   full width beneath -> runs the compare
+
+   Unlike the Files split button these zones are filled at rest rather than
+   transparent. Three targets in the width of one ribbon item need their
+   edges drawn, not merely implied on hover. The outer rectangle still
+   lights as a whole, and the zone under the pointer still takes a stronger
+   fill, so it stays obvious which third a click will hit.
+   --------------------------------------------------------------------- */
+
+.ribbon-compare-button {
+    -fx-background-color: transparent;
+    -fx-background-radius: 5;
+    -fx-background-insets: 0;
+    -fx-border-color: transparent;
+    -fx-border-radius: 5;
+    -fx-border-width: 1;
+    -fx-cursor: hand;
+}
+
+.ribbon-compare-button:hover {
+    -fx-background-color: #2b333d;
+    -fx-border-color: #47535f;
+}
+
+/* The two selectors. */
+.ribbon-compare-select-zone {
+    -fx-background-color: #343d49;
+    -fx-background-radius: 3;
+    -fx-padding: 0 5 0 6;
+}
+
+.ribbon-compare-select-zone:hover {
+    -fx-background-color: #3f4b59;
+}
+
+.ribbon-compare-select-zone:pressed,
+.ribbon-compare-select-zone.menu-showing {
+    -fx-background-color: #4a5866;
+}
+
+.ribbon-compare-label {
+    -fx-font-size: 10.5px;
+    -fx-text-fill: #e6e6e6;
+}
+
+.ribbon-compare-arrow {
+    -fx-background-color: #b9c4cf;
+    -fx-shape: "M 0 0 L 8 0 L 4 5 Z";
+    -fx-scale-shape: false;
+    -fx-min-width: 8;
+    -fx-pref-width: 8;
+    -fx-max-width: 8;
+    -fx-min-height: 5;
+    -fx-pref-height: 5;
+    -fx-max-height: 5;
+}
+
+/* The action zone. The only tinted control in either band: it is the one
+   place in the ribbon that opens a working window rather than a
+   placeholder, and the green marks it as the live third of the span. */
+.ribbon-compare-action-zone {
+    -fx-background-color: #1e4536;
+    -fx-background-radius: 3;
+    -fx-border-color: #2f6b51;
+    -fx-border-radius: 3;
+    -fx-border-width: 1;
+}
+
+.ribbon-compare-action-zone:hover {
+    -fx-background-color: #275540;
+}
+
+.ribbon-compare-action-zone:pressed {
+    -fx-background-color: #316b51;
+}
+
+/* Both selectors still empty: nothing to compare yet. */
+.ribbon-compare-action-zone.disabled {
+    -fx-background-color: #2a3038;
+    -fx-border-color: #3a424c;
+}
+
+.ribbon-compare-action-label {
+    -fx-font-size: 11px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #7fd6aa;
+}
+
+.ribbon-compare-action-zone.disabled .ribbon-compare-action-label {
+    -fx-text-fill: #7d868f;
+}
+
+/* ---------------------------------------------------------------------
+   The comparison window (UI_Signal_SensorCompare_Main and its actuator
+   twin). Title bar and footer are inline-styled navy and light grey; what
+   is left for the theme is the control strip and the charts.
+   --------------------------------------------------------------------- */
+
+.signal-compare-controls {
+    -fx-background-color: #262b31;
+    -fx-border-color: transparent transparent #3a424c transparent;
+    -fx-border-width: 0 0 1 0;
+}
+
+.signal-compare-controls-label {
+    -fx-font-size: 11px;
+    -fx-text-fill: #9aa5b1;
+}
+
+.signal-compare-toggle {
+    -fx-background-color: #2f353d;
+    -fx-background-radius: 3;
+    -fx-border-color: #4a535d;
+    -fx-border-radius: 3;
+    -fx-border-width: 1;
+    -fx-text-fill: #dfe4e9;
+    -fx-font-size: 11px;
+    -fx-padding: 2 14 2 14;
+    -fx-cursor: hand;
+}
+
+.signal-compare-toggle:hover {
+    -fx-background-color: #3a424c;
+}
+
+.signal-compare-toggle:selected {
+    -fx-background-color: #1f6fb2;
+    -fx-border-color: #1f6fb2;
+    -fx-text-fill: #ffffff;
+}
+
+.signal-compare-chart {
+    -fx-background-color: transparent;
+    -fx-padding: 2;
+}
+
+.signal-compare-chart .chart-plot-background {
+    -fx-background-color: #232a31;
+}
+
+.signal-compare-chart .chart-vertical-grid-lines,
+.signal-compare-chart .chart-horizontal-grid-lines {
+    -fx-stroke: #333c45;
+}
+
+.signal-compare-chart .axis {
+    -fx-tick-label-fill: #9aa5b1;
+    -fx-font-size: 10px;
+}
+
+.signal-compare-chart .axis-label {
+    -fx-text-fill: #a9b4bf;
+}
+
+.signal-compare-chart .chart-series-line {
+    -fx-stroke-width: 1.6;
+}
+
+.signal-compare-chart .default-color0.chart-series-line {
+    -fx-stroke: #5cb3f0;
+}
+
+.signal-compare-chart .default-color1.chart-series-line {
+    -fx-stroke: #e5895c;
+}
+
+/* Split view puts one series in each chart, so the lower one would
+   otherwise repeat the first series colour. */
+.signal-compare-chart.series-b .default-color0.chart-series-line {
+    -fx-stroke: #e5895c;
+}
+
+.signal-compare-chart .chart-legend {
+    -fx-background-color: transparent;
+}
+
+.signal-compare-chart .chart-legend-item {
+    -fx-text-fill: #cfd6dd;
+    -fx-font-size: 11px;
+}
+
+/* TableView Dark Theme Styling */
+.table-view {
+    -fx-background-color: #232a31;
+    -fx-base: #232a31;
+    -fx-control-inner-background: #232a31;
+    -fx-background-insets: 0;
+    -fx-padding: 0;
+    -fx-border-color: #3a424c;
+    -fx-border-width: 1;
+}
+
+.table-view:focused {
+    -fx-background-color: #232a31;
+}
+
+.table-view .column-header-background {
+    -fx-background-color: #2a313a;
+}
+
+.table-view .column-header, .table-view .filler {
+    -fx-background-color: #2a313a;
+    -fx-border-color: transparent #3a424c #3a424c transparent;
+    -fx-border-width: 0 1 1 0;
+    -fx-padding: 4 6 4 6;
+}
+
+.table-view .column-header .label {
+    -fx-text-fill: #9aa5b1;
+    -fx-font-weight: bold;
+    -fx-font-size: 11px;
+}
+
+.table-row-cell {
+    -fx-background-color: #232a31;
+    -fx-text-fill: #dfe4e9;
+    -fx-border-color: transparent transparent #2a313a transparent;
+    -fx-border-width: 0 0 1 0;
+    -fx-cell-size: 24px;
+    -fx-font-size: 11.5px;
+}
+
+.table-row-cell:odd {
+    -fx-background-color: #20262d;
+}
+
+.table-row-cell:hover {
+    -fx-background-color: #2c3540;
+}
+
+.table-row-cell:selected {
+    -fx-background-color: #1a4f78;
+    -fx-text-fill: #ffffff;
+}
+
+.table-row-cell:selected .text {
+    -fx-fill: #ffffff;
+}
+
+/* TabPane Dark Theme Styling */
+.tab-pane {
+    -fx-tab-min-height: 26px;
+    -fx-tab-max-height: 26px;
+}
+
+.tab-pane .tab-header-area {
+    -fx-padding: 0 0 2 0;
+}
+
+.tab-pane .tab-header-background {
+    -fx-background-color: transparent;
+}
+
+.tab-pane .tab {
+    -fx-background-color: #262b31;
+    -fx-background-insets: 0 1 0 0;
+    -fx-background-radius: 3 3 0 0;
+    -fx-border-color: #3a424c #3a424c transparent #3a424c;
+    -fx-border-radius: 3 3 0 0;
+    -fx-padding: 3 12 3 12;
+}
+
+.tab-pane .tab:selected {
+    -fx-background-color: #1f6fb2;
+    -fx-border-color: #1f6fb2;
+}
+
+.tab-pane .tab .tab-label {
+    -fx-text-fill: #9aa5b1;
+    -fx-font-size: 11px;
+    -fx-font-weight: bold;
+}
+
+.tab-pane .tab:selected .tab-label {
+    -fx-text-fill: #ffffff;
+}
+
+/* SplitPane Dark Styling */
+.split-pane {
+    -fx-background-color: transparent;
+    -fx-padding: 0;
+}
+
+.split-pane *.split-pane-divider {
+    -fx-background-color: #3a424c;
+    -fx-padding: 0 1 0 1;
+}
+
+.combo-box, .text-field {
+    -fx-background-color: #2a313a;
+    -fx-text-fill: #dfe4e9;
+    -fx-border-color: #3a424c;
+    -fx-border-radius: 3;
+    -fx-background-radius: 3;
+    -fx-font-size: 11px;
+}
+
+.combo-box .list-cell {
+    -fx-text-fill: #dfe4e9;
+}
+/* ========== SIGNALS RIBBON End ========== */
