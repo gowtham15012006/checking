@@ -121,10 +121,6 @@ public final class WebcamSignalSource implements RealSignalSource {
 
             try {
                 grabber = new OpenCVFrameGrabber(deviceIndex);
-                grabber.setImageWidth(imageWidth);
-                grabber.setImageHeight(imageHeight);
-                grabber.setFrameRate(targetFps);
-
                 activeGrabber = grabber;
                 grabber.start();
                 converter = new Java2DFrameConverter();

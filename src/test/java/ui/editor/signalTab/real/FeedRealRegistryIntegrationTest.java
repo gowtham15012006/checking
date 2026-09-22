@@ -119,4 +119,17 @@ public class FeedRealRegistryIntegrationTest {
         assertFalse(manager.isAcquiring(), "Acquiring state should be reset after completion");
         assertTrue(manager.getBuffer().size() > 0, "Buffer should contain collected samples");
     }
+
+    @Test
+    void testRealSourceTypesAndDisplayNames() {
+        assertEquals("Microphone", RealSourceType.MICROPHONE.getDisplayName());
+        assertEquals("Webcam", RealSourceType.WEBCAM.getDisplayName());
+        assertEquals("Keyboard", RealSourceType.KEYBOARD.getDisplayName());
+        assertEquals("Mouse", RealSourceType.MOUSE.getDisplayName());
+
+        assertEquals("🎤", RealSourceType.MICROPHONE.getIconGlyph());
+        assertEquals("📷", RealSourceType.WEBCAM.getIconGlyph());
+        assertEquals("⌨", RealSourceType.KEYBOARD.getIconGlyph());
+        assertEquals("🖱", RealSourceType.MOUSE.getIconGlyph());
+    }
 }

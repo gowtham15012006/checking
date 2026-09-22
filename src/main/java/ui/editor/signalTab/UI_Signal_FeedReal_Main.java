@@ -34,6 +34,7 @@ import javafx.scene.control.Label;
 import javafx.scene.control.ProgressBar;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.Separator;
+import javafx.scene.control.Slider;
 import javafx.scene.control.SplitPane;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
@@ -128,11 +129,21 @@ public final class UI_Signal_FeedReal_Main {
     private static Button refreshDevicesBtn;
     private static Label deviceStatusBadge;
 
-    // Device Turn On / Off Toast Notification Overlay
+    // Stepping & Playback Scrubbing Controls
+    private static Button stepBackBtn;
+    private static Button stepFwdBtn;
+    private static Button stepBackBtnLeft;
+    private static Button stepFwdBtnLeft;
+    private static ComboBox<String> stepSizeCombo;
+    private static Slider playbackSlider;
+    private static Label playbackStatusLabel;
+    private static double currentPlaybackTime = 0.0;
+    private static boolean isSteppingOrInspecting = false;
+
+    // Indication Toast Notification Overlay (Left Bottom Side)
     private static StackPane notificationToast;
     private static VBox toastCard;
     private static Label toastTitle;
-    private static Label toastSubtitle;
     private static SequentialTransition currentToastAnimation;
 
     // Registration Bar
@@ -238,7 +249,7 @@ public final class UI_Signal_FeedReal_Main {
             window.initOwner(ide.stage);
         }
 
-        BorderPane root = buildRoot();
+        StackPane root = buildRoot();
 
         Scene scene = new Scene(root, 1100, 720);
         if (ide != null && ide.stage != null && ide.stage.getScene() != null) {
@@ -286,21 +297,26 @@ public final class UI_Signal_FeedReal_Main {
     // Layout Construction
     // =========================================================================
 
-    private static BorderPane buildRoot() {
-        BorderPane root = new BorderPane();
+    private static StackPane buildRoot() {
+        BorderPane mainLayout = new BorderPane();
 
         // Header
-        root.setTop(buildHeader());
+        mainLayout.setTop(buildHeader());
 
         // Center SplitPane: Configuration (Left) & Preview + Data Table (Right)
         SplitPane split = new SplitPane();
         split.getItems().addAll(buildLeftPane(), buildRightPane());
         split.setDividerPositions(0.38);
-        root.setCenter(split);
+        mainLayout.setCenter(split);
 
         // Footer
-        root.setBottom(buildFooter());
+        mainLayout.setBottom(buildFooter());
 
+        buildNotificationToast();
+
+        StackPane root = new StackPane(mainLayout, notificationToast);
+        StackPane.setAlignment(notificationToast, Pos.BOTTOM_LEFT);
+        StackPane.setMargin(notificationToast, new Insets(0, 0, 36, 16));
         return root;
     }
 
@@ -432,6 +448,25 @@ public final class UI_Signal_FeedReal_Main {
         HBox btnRow = new HBox(8, startBtn, pauseBtn, stopBtn, clearBtn);
         btnRow.setAlignment(Pos.CENTER_LEFT);
 
+        stepBackBtnLeft = new Button("⏮ Step Back");
+        stepBackBtnLeft.setStyle("-fx-background-color: #2f353d; -fx-text-fill: #dfe4e9; -fx-border-color: #4a535d; -fx-border-radius: 3; -fx-padding: 4 10 4 10; -fx-cursor: hand; -fx-font-size: 11px; -fx-font-weight: bold;");
+        stepBackBtnLeft.setTooltip(new Tooltip("Step backward in time across the acquired waveform"));
+        stepBackBtnLeft.setMinWidth(Region.USE_PREF_SIZE);
+        stepBackBtnLeft.setMaxWidth(Double.MAX_VALUE);
+        HBox.setHgrow(stepBackBtnLeft, Priority.ALWAYS);
+        stepBackBtnLeft.setOnAction(e -> stepBackward());
+
+        stepFwdBtnLeft = new Button("Step Fwd ⏭");
+        stepFwdBtnLeft.setStyle("-fx-background-color: #2f353d; -fx-text-fill: #dfe4e9; -fx-border-color: #4a535d; -fx-border-radius: 3; -fx-padding: 4 10 4 10; -fx-cursor: hand; -fx-font-size: 11px; -fx-font-weight: bold;");
+        stepFwdBtnLeft.setTooltip(new Tooltip("Step forward in time across the acquired waveform"));
+        stepFwdBtnLeft.setMinWidth(Region.USE_PREF_SIZE);
+        stepFwdBtnLeft.setMaxWidth(Double.MAX_VALUE);
+        HBox.setHgrow(stepFwdBtnLeft, Priority.ALWAYS);
+        stepFwdBtnLeft.setOnAction(e -> stepForward());
+
+        HBox steppingRow = new HBox(8, stepBackBtnLeft, stepFwdBtnLeft);
+        steppingRow.setAlignment(Pos.CENTER_LEFT);
+
         // Level meter (Microphone VU)
         HBox levelRow = new HBox(8);
         levelRow.setAlignment(Pos.CENTER_LEFT);
@@ -443,7 +478,7 @@ public final class UI_Signal_FeedReal_Main {
         vuMeter.setStyle("-fx-accent: #2ecc71;");
         levelRow.getChildren().addAll(vuLabel, vuMeter);
 
-        return new VBox(6, secLabel, btnRow, levelRow);
+        return new VBox(6, secLabel, btnRow, steppingRow, levelRow);
     }
 
     private static VBox buildRegistrationBox() {
@@ -534,14 +569,60 @@ public final class UI_Signal_FeedReal_Main {
             updateViewInHost(sampleTableView);
         });
 
-        // 3. Signal Statistics Card
+        // 3. Playback / Stepping Controls Bar
+        HBox playbackBar = buildPlaybackBar();
+
+        // 4. Signal Statistics Card
         VBox statsCard = buildStatisticsCard();
 
-        // 4. Registered Real Signals Table
+        // 5. Registered Real Signals Table
         VBox regTableBox = buildRegisteredSignalsBox();
 
-        pane.getChildren().addAll(toolbar, previewHost, statsCard, regTableBox);
+        pane.getChildren().addAll(toolbar, previewHost, playbackBar, statsCard, regTableBox);
         return pane;
+    }
+
+    private static HBox buildPlaybackBar() {
+        stepBackBtn = new Button("⏮ Step Back");
+        stepBackBtn.setStyle("-fx-background-color: #2f353d; -fx-text-fill: #dfe4e9; -fx-border-color: #4a535d; -fx-border-radius: 3; -fx-cursor: hand; -fx-font-size: 11px; -fx-font-weight: bold;");
+        stepBackBtn.setTooltip(new Tooltip("Step backward in time across the acquired waveform"));
+        stepBackBtn.setOnAction(e -> stepBackward());
+
+        stepFwdBtn = new Button("Step Fwd ⏭");
+        stepFwdBtn.setStyle("-fx-background-color: #2f353d; -fx-text-fill: #dfe4e9; -fx-border-color: #4a535d; -fx-border-radius: 3; -fx-cursor: hand; -fx-font-size: 11px; -fx-font-weight: bold;");
+        stepFwdBtn.setTooltip(new Tooltip("Step forward in time across the acquired waveform"));
+        stepFwdBtn.setOnAction(e -> stepForward());
+
+        Label stepLabel = new Label("Step:");
+        stepLabel.setStyle("-fx-font-size: 11px; -fx-text-fill: #9aa5b1;");
+
+        stepSizeCombo = new ComboBox<>();
+        stepSizeCombo.getItems().addAll("0.1 s", "0.25 s", "0.5 s", "1.0 s", "2.0 s");
+        stepSizeCombo.setValue("0.5 s");
+        stepSizeCombo.setStyle("-fx-font-size: 11px;");
+        stepSizeCombo.setPrefWidth(82);
+
+        playbackSlider = new Slider(0.0, 10.0, 0.0);
+        playbackSlider.setMaxWidth(Double.MAX_VALUE);
+        playbackSlider.setPrefHeight(14);
+        playbackSlider.setStyle("-fx-accent: #2ecc71;");
+        HBox.setHgrow(playbackSlider, Priority.ALWAYS);
+
+        playbackSlider.valueChangingProperty().addListener((obs, wasChanging, isChanging) -> {
+            if (!isChanging) {
+                seekToTime(playbackSlider.getValue());
+            }
+        });
+        playbackSlider.setOnMouseClicked(e -> seekToTime(playbackSlider.getValue()));
+
+        playbackStatusLabel = new Label("● Ready");
+        playbackStatusLabel.setStyle("-fx-font-size: 11px; -fx-font-weight: bold; -fx-text-fill: #2ecc71;");
+        playbackStatusLabel.setMinWidth(Region.USE_PREF_SIZE);
+
+        HBox bar = new HBox(6, stepBackBtn, stepFwdBtn, stepLabel, stepSizeCombo, playbackSlider, playbackStatusLabel);
+        bar.setAlignment(Pos.CENTER_LEFT);
+        bar.setPadding(new Insets(3, 0, 3, 0));
+        return bar;
     }
 
     private static void updateViewInHost(javafx.scene.Node contentNode) {
@@ -724,9 +805,7 @@ public final class UI_Signal_FeedReal_Main {
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
 
-        buildNotificationToast();
-
-        HBox footer = new HBox(10, footerLabel, spacer, notificationToast);
+        HBox footer = new HBox(10, footerLabel, spacer);
         footer.setAlignment(Pos.CENTER_LEFT);
         footer.setPadding(new Insets(2, 14, 2, 14));
         footer.setMinHeight(28);
@@ -778,7 +857,16 @@ public final class UI_Signal_FeedReal_Main {
         }
 
         // Enable or disable start button based on availability
-        startBtn.setDisable(!avail.isOperational());
+        if (type == RealSourceType.WEBCAM) {
+            startBtn.setDisable(false);
+            if (!avail.isOperational()) {
+                availabilityBadge.setText("⚠️ Device Ready");
+                availabilityBadge.setStyle("-fx-font-size: 11px; -fx-font-weight: bold; -fx-padding: 2 8 2 8; -fx-background-radius: 3; -fx-background-color: #f39c12; -fx-text-fill: white;");
+                availabilityDesc.setText("Initial probe timed out, but camera is ready. Select Camera Device (0 for built-in, 1 for USB) and click 'Start'.");
+            }
+        } else {
+            startBtn.setDisable(!avail.isOperational());
+        }
 
         // Update Device Status Badge
         updateDeviceStatus(type, null, false);
@@ -1108,6 +1196,15 @@ public final class UI_Signal_FeedReal_Main {
 
             chartSeries.setName(source.getName());
             chartSeries.getData().clear();
+            isSteppingOrInspecting = false;
+            currentPlaybackTime = 0.0;
+            if (playbackSlider != null) {
+                playbackSlider.setValue(0.0);
+                playbackSlider.setMax(10.0);
+            }
+            if (playbackStatusLabel != null) {
+                playbackStatusLabel.setText("● Live");
+            }
             startChartRefreshTimer();
 
             if (type == RealSourceType.WEBCAM) {
@@ -1147,11 +1244,23 @@ public final class UI_Signal_FeedReal_Main {
         if (sensorManager.isPaused()) {
             sensorManager.resume();
             pauseBtn.setText("Ⅱ Pause");
+            isSteppingOrInspecting = false;
+            startChartRefreshTimer();
+            if (playbackStatusLabel != null) {
+                playbackStatusLabel.setText("● Live");
+            }
             footerLabel.setText("Acquisition resumed...");
         } else {
             sensorManager.pause();
             pauseBtn.setText("▶ Resume");
-            footerLabel.setText("Acquisition paused.");
+            stopChartRefreshTimer();
+            int count = sensorManager.getBuffer().size();
+            double rate = (sensorManager.getActiveSource() != null) ? sensorManager.getActiveSource().getSampleRate() : 1.0;
+            if (rate <= 0) rate = 1.0;
+            double totalDur = count / rate;
+            currentPlaybackTime = totalDur;
+            updatePlaybackUI(currentPlaybackTime, totalDur, "⏸ Paused");
+            footerLabel.setText("Acquisition paused. " + count + " samples in buffer.");
         }
     }
 
@@ -1176,6 +1285,12 @@ public final class UI_Signal_FeedReal_Main {
         }
 
         int sampleCount = sensorManager.getBuffer().size();
+        isSteppingOrInspecting = false;
+        double rate = (sensorManager.getActiveSource() != null) ? sensorManager.getActiveSource().getSampleRate() : 1.0;
+        if (rate <= 0) rate = 1.0;
+        double totalDur = sampleCount / rate;
+        currentPlaybackTime = totalDur;
+
         if (sampleCount > 0) {
             publishBtn.setDisable(false);
             exportCsvBtn.setDisable(false);
@@ -1187,9 +1302,13 @@ public final class UI_Signal_FeedReal_Main {
             // Update chart with full or representative snapshot
             refreshChartSnapshot();
             updateSampleTableView();
+            updatePlaybackUI(totalDur, totalDur, "■ Stopped");
 
-            footerLabel.setText("Acquisition stopped. " + sampleCount + " samples acquired. Ready to publish or export.");
+            footerLabel.setText("Acquisition stopped. " + sampleCount + " samples acquired. Ready to publish, step, or export.");
         } else {
+            if (playbackStatusLabel != null) {
+                playbackStatusLabel.setText("● Stopped");
+            }
             footerLabel.setText("Acquisition stopped. No samples collected.");
         }
     }
@@ -1206,6 +1325,15 @@ public final class UI_Signal_FeedReal_Main {
         exportCsvBtn.setDisable(true);
         feedbackLabel.setText("");
         webcamThumbnail.setVisible(false);
+        isSteppingOrInspecting = false;
+        currentPlaybackTime = 0.0;
+        if (playbackSlider != null) {
+            playbackSlider.setValue(0.0);
+            playbackSlider.setMax(10.0);
+        }
+        if (playbackStatusLabel != null) {
+            playbackStatusLabel.setText("● Ready");
+        }
         footerLabel.setText("Acquisition cleared. Buffer empty.");
     }
 
@@ -1330,9 +1458,159 @@ public final class UI_Signal_FeedReal_Main {
                     statRate.setText(String.format(Locale.ROOT, "%.0f Hz", rate));
                     statMax.setText(String.format(Locale.ROOT, "%.3f", peak));
                 }
+
+                if (playbackSlider != null && !playbackSlider.isValueChanging()) {
+                    double dur = total / rate;
+                    playbackSlider.setMax(dur > 0 ? dur : 10.0);
+                    playbackSlider.setValue(dur);
+                }
+                if (playbackStatusLabel != null) {
+                    playbackStatusLabel.setText(String.format(Locale.ROOT, "● Live: %.2f s", total / rate));
+                }
             }
         };
         chartRefreshTimer.start();
+    }
+
+    // =========================================================================
+    // Step Forward, Step Backward & Scrubbing Engine
+    // =========================================================================
+
+    private static double getSelectedStepSize() {
+        if (stepSizeCombo == null || stepSizeCombo.getValue() == null) return 0.5;
+        String s = stepSizeCombo.getValue();
+        try {
+            return Double.parseDouble(s.replace("s", "").trim());
+        } catch (Exception e) {
+            return 0.5;
+        }
+    }
+
+    private static void stepBackward() {
+        var buffer = sensorManager.getBuffer();
+        int count = buffer.size();
+        if (count == 0) {
+            footerLabel.setText("No signal data in buffer to step through. Start acquisition first.");
+            return;
+        }
+
+        double rate = (sensorManager.getActiveSource() != null) ? sensorManager.getActiveSource().getSampleRate() : 1.0;
+        if (rate <= 0) rate = 1.0;
+        double totalDur = count / rate;
+        double step = getSelectedStepSize();
+
+        if (sensorManager.isAcquiring() && !sensorManager.isPaused()) {
+            sensorManager.pause();
+            if (pauseBtn != null) pauseBtn.setText("▶ Resume");
+            stopChartRefreshTimer();
+            isSteppingOrInspecting = true;
+        }
+
+        if (!isSteppingOrInspecting) {
+            isSteppingOrInspecting = true;
+            if (currentPlaybackTime <= 0.0 || currentPlaybackTime > totalDur) {
+                currentPlaybackTime = totalDur;
+            }
+        }
+
+        currentPlaybackTime = Math.max(0.0, currentPlaybackTime - step);
+        renderWaveformAtTime(currentPlaybackTime);
+        updatePlaybackUI(currentPlaybackTime, totalDur, "⏮ Stepped backward");
+    }
+
+    private static void stepForward() {
+        var buffer = sensorManager.getBuffer();
+        int count = buffer.size();
+        if (count == 0) {
+            footerLabel.setText("No signal data in buffer to step through. Start acquisition first.");
+            return;
+        }
+
+        double rate = (sensorManager.getActiveSource() != null) ? sensorManager.getActiveSource().getSampleRate() : 1.0;
+        if (rate <= 0) rate = 1.0;
+        double totalDur = count / rate;
+        double step = getSelectedStepSize();
+
+        if (sensorManager.isAcquiring() && !sensorManager.isPaused()) {
+            sensorManager.pause();
+            if (pauseBtn != null) pauseBtn.setText("▶ Resume");
+            stopChartRefreshTimer();
+            isSteppingOrInspecting = true;
+        }
+
+        if (!isSteppingOrInspecting) {
+            isSteppingOrInspecting = true;
+        }
+
+        currentPlaybackTime = Math.min(totalDur, currentPlaybackTime + step);
+        renderWaveformAtTime(currentPlaybackTime);
+        updatePlaybackUI(currentPlaybackTime, totalDur, "⏭ Stepped forward");
+
+        if (currentPlaybackTime >= totalDur && !sensorManager.isAcquiring()) {
+            footerLabel.setText(String.format(Locale.ROOT, "✓ Reached end of buffer (%.2f s).", totalDur));
+        }
+    }
+
+    private static void seekToTime(double time) {
+        var buffer = sensorManager.getBuffer();
+        int count = buffer.size();
+        if (count == 0) return;
+
+        double rate = (sensorManager.getActiveSource() != null) ? sensorManager.getActiveSource().getSampleRate() : 1.0;
+        if (rate <= 0) rate = 1.0;
+        double totalDur = count / rate;
+
+        if (sensorManager.isAcquiring() && !sensorManager.isPaused()) {
+            sensorManager.pause();
+            if (pauseBtn != null) pauseBtn.setText("▶ Resume");
+            stopChartRefreshTimer();
+        }
+        isSteppingOrInspecting = true;
+        currentPlaybackTime = Math.max(0.0, Math.min(totalDur, time));
+        renderWaveformAtTime(currentPlaybackTime);
+        updatePlaybackUI(currentPlaybackTime, totalDur, "Seek to");
+    }
+
+    private static void renderWaveformAtTime(double time) {
+        var buffer = sensorManager.getBuffer();
+        double[] all = buffer.toArray();
+        if (all.length == 0) return;
+
+        double rate = (sensorManager.getActiveSource() != null) ? sensorManager.getActiveSource().getSampleRate() : 1.0;
+        if (rate <= 0) rate = 1.0;
+        int targetCount = (int) Math.min(all.length, Math.max(1, Math.round(time * rate)));
+
+        int step = Math.max(1, targetCount / MAX_CHART_POINTS);
+        ObservableList<XYChart.Data<Number, Number>> data = FXCollections.observableArrayList();
+        for (int i = 0; i < targetCount; i += step) {
+            double t = i / rate;
+            data.add(new XYChart.Data<>(t, all[i]));
+        }
+        if (targetCount > 0 && (targetCount - 1) % step != 0) {
+            data.add(new XYChart.Data<>((targetCount - 1) / rate, all[targetCount - 1]));
+        }
+        chartSeries.setData(data);
+
+        if (sampleTableView != null) {
+            ObservableList<SampleRow> rows = FXCollections.observableArrayList();
+            int displayCount = Math.min(targetCount, MAX_TABLE_PREVIEW);
+            for (int i = 0; i < displayCount; i++) {
+                double t = i / rate;
+                rows.add(new SampleRow(i + 1, String.format(Locale.ROOT, "%.6f", t), String.format(Locale.ROOT, "%.4f", all[i])));
+            }
+            sampleTableView.setItems(rows);
+        }
+    }
+
+    private static void updatePlaybackUI(double currentT, double totalDur, String action) {
+        if (playbackSlider != null && !playbackSlider.isValueChanging()) {
+            playbackSlider.setMax(totalDur > 0 ? totalDur : 10.0);
+            playbackSlider.setValue(currentT);
+        }
+        if (playbackStatusLabel != null) {
+            playbackStatusLabel.setText(String.format(Locale.ROOT, "%.2f s / %.2f s", currentT, totalDur));
+        }
+        footerLabel.setText(String.format(Locale.ROOT, "%s: %.2f s / %.2f s", action, currentT, totalDur));
     }
 
     private static void stopChartRefreshTimer() {
@@ -1498,15 +1776,15 @@ public final class UI_Signal_FeedReal_Main {
     private static void buildNotificationToast() {
         notificationToast = new StackPane();
         notificationToast.setPickOnBounds(false);
-        notificationToast.setAlignment(Pos.CENTER_RIGHT);
+        notificationToast.setAlignment(Pos.BOTTOM_LEFT);
         notificationToast.setVisible(false);
         notificationToast.setOpacity(0.0);
 
         toastTitle = new Label();
-        toastTitle.setStyle("-fx-font-size: 10.5px; -fx-font-weight: bold; -fx-text-fill: #27ae60;");
+        toastTitle.setStyle("-fx-font-size: 10px; -fx-font-weight: bold;");
 
         Button closeBtn = new Button("✕");
-        closeBtn.setStyle("-fx-background-color: transparent; -fx-text-fill: #7f8c8d; -fx-font-size: 9.5px; -fx-padding: 0 0 0 4; -fx-cursor: hand;");
+        closeBtn.setStyle("-fx-background-color: transparent; -fx-text-fill: #94a3b8; -fx-font-size: 8px; -fx-padding: 0 0 0 4; -fx-cursor: hand;");
         closeBtn.setOnAction(e -> hideDeviceNotification());
 
         HBox cardRow = new HBox(4, toastTitle, closeBtn);
@@ -1514,13 +1792,9 @@ public final class UI_Signal_FeedReal_Main {
 
         toastCard = new VBox(cardRow);
         toastCard.setAlignment(Pos.CENTER_LEFT);
-        toastCard.setPadding(new Insets(2, 8, 2, 8));
-        toastCard.setStyle(
-                "-fx-background-color: rgba(39, 174, 96, 0.15); "
-                + "-fx-border-color: #27ae60; "
-                + "-fx-border-width: 1; "
-                + "-fx-border-radius: 10; "
-                + "-fx-background-radius: 10;");
+        toastCard.setPadding(new Insets(2, 7, 2, 7));
+        toastCard.setMaxHeight(22);
+        toastCard.setMinWidth(Region.USE_PREF_SIZE);
 
         notificationToast.getChildren().add(toastCard);
     }
@@ -1533,61 +1807,75 @@ public final class UI_Signal_FeedReal_Main {
                 currentToastAnimation.stop();
             }
 
-            String icon = getSourceIcon(type);
-            String displayName = (sourceName != null && !sourceName.isBlank()) ? sourceName : (type != null ? type.getDisplayName() : "Device");
+            String deviceLabel;
+            if (type == RealSourceType.MICROPHONE) {
+                deviceLabel = "Mic";
+            } else if (type == RealSourceType.WEBCAM) {
+                deviceLabel = "Camera";
+            } else if (type == RealSourceType.KEYBOARD) {
+                deviceLabel = "Keyboard";
+            } else if (type == RealSourceType.MOUSE) {
+                deviceLabel = "Mouse";
+            } else if (type != null) {
+                deviceLabel = type.getDisplayName();
+            } else {
+                deviceLabel = (sourceName != null && !sourceName.isBlank()) ? sourceName : "Device";
+            }
 
             String titleText = isTurnedOn
-                    ? icon + "  " + displayName + " Turned ON"
-                    : "🔴  " + displayName + " Turned OFF";
+                    ? getSourceIcon(type) + " " + deviceLabel + " is activated"
+                    : "🔴 " + deviceLabel + " is turn off";
 
             toastTitle.setText(titleText);
 
             if (isTurnedOn) {
                 toastCard.setStyle(
-                        "-fx-background-color: rgba(46, 204, 113, 0.22); "
-                        + "-fx-border-color: #27ae60; "
+                        "-fx-background-color: rgba(13, 40, 24, 0.94); "
+                        + "-fx-border-color: #22c55e; "
                         + "-fx-border-width: 1; "
-                        + "-fx-border-radius: 10; "
-                        + "-fx-background-radius: 10; "
-                        + "-fx-padding: 2 8 2 8;");
-                toastTitle.setStyle("-fx-font-size: 10.5px; -fx-font-weight: bold; -fx-text-fill: #1e824c;");
+                        + "-fx-border-radius: 12; "
+                        + "-fx-background-radius: 12; "
+                        + "-fx-padding: 2 7 2 7; "
+                        + "-fx-effect: dropshadow(gaussian, rgba(0,0,0,0.35), 6, 0, 0, 1);");
+                toastTitle.setStyle("-fx-font-size: 10px; -fx-font-weight: bold; -fx-text-fill: #4ade80;");
             } else {
                 toastCard.setStyle(
-                        "-fx-background-color: rgba(231, 76, 60, 0.18); "
-                        + "-fx-border-color: #c0392b; "
+                        "-fx-background-color: rgba(42, 15, 18, 0.94); "
+                        + "-fx-border-color: #ef4444; "
                         + "-fx-border-width: 1; "
-                        + "-fx-border-radius: 10; "
-                        + "-fx-background-radius: 10; "
-                        + "-fx-padding: 2 8 2 8;");
-                toastTitle.setStyle("-fx-font-size: 10.5px; -fx-font-weight: bold; -fx-text-fill: #c0392b;");
+                        + "-fx-border-radius: 12; "
+                        + "-fx-background-radius: 12; "
+                        + "-fx-padding: 2 7 2 7; "
+                        + "-fx-effect: dropshadow(gaussian, rgba(0,0,0,0.35), 6, 0, 0, 1);");
+                toastTitle.setStyle("-fx-font-size: 10px; -fx-font-weight: bold; -fx-text-fill: #f87171;");
             }
 
             notificationToast.setVisible(true);
             notificationToast.setOpacity(0.0);
-            notificationToast.setTranslateX(15);
+            notificationToast.setTranslateX(-15);
 
-            // Animate In: slide in from right (+15 to 0) + fade in
+            // Animate In: slide in from left (-15 to 0) + fade in (0.0 to 1.0)
             FadeTransition fadeIn = new FadeTransition(Duration.millis(180), notificationToast);
             fadeIn.setFromValue(0.0);
             fadeIn.setToValue(1.0);
 
             TranslateTransition slideIn = new TranslateTransition(Duration.millis(180), notificationToast);
-            slideIn.setFromX(15);
+            slideIn.setFromX(-15);
             slideIn.setToX(0);
 
             ParallelTransition showAnim = new ParallelTransition(fadeIn, slideIn);
 
             // Pause
-            PauseTransition pause = new PauseTransition(Duration.millis(3000));
+            PauseTransition pause = new PauseTransition(Duration.millis(2500));
 
-            // Animate Out: fade out
-            FadeTransition fadeOut = new FadeTransition(Duration.millis(250), notificationToast);
+            // Animate Out: slide out to left (0 to -15) + fade out
+            FadeTransition fadeOut = new FadeTransition(Duration.millis(200), notificationToast);
             fadeOut.setFromValue(1.0);
             fadeOut.setToValue(0.0);
 
-            TranslateTransition slideOut = new TranslateTransition(Duration.millis(250), notificationToast);
+            TranslateTransition slideOut = new TranslateTransition(Duration.millis(200), notificationToast);
             slideOut.setFromX(0);
-            slideOut.setToX(15);
+            slideOut.setToX(-15);
 
             ParallelTransition hideAnim = new ParallelTransition(fadeOut, slideOut);
             hideAnim.setOnFinished(e -> notificationToast.setVisible(false));

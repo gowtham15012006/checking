@@ -97,22 +97,29 @@ public final class SensorDetector {
     }
 
     /**
-     * Checks if a webcam is attached and accessible with a fast 1.5s timeout.
+     * Checks if a webcam is attached and accessible with a 6.0s timeout to allow native driver init on Windows.
      */
     public static SourceAvailability detectWebcam() {
+        return detectWebcam(0);
+    }
+
+    /**
+     * Checks if a specific webcam device index is attached and accessible.
+     */
+    public static SourceAvailability detectWebcam(int deviceIndex) {
         try {
             java.util.concurrent.CompletableFuture<SourceAvailability> future =
                     java.util.concurrent.CompletableFuture.supplyAsync(() -> {
                         OpenCVFrameGrabber grabber = null;
                         try {
-                            grabber = new OpenCVFrameGrabber(0);
+                            grabber = new OpenCVFrameGrabber(deviceIndex);
                             grabber.start();
                             int w = grabber.getImageWidth();
                             int h = grabber.getImageHeight();
                             grabber.stop();
                             grabber.release();
                             String resolution = (w > 0 && h > 0) ? " (" + w + "x" + h + ")" : "";
-                            return SourceAvailability.available("Webcam available" + resolution, List.of("Integrated / USB Camera 0"));
+                            return SourceAvailability.available("Webcam available" + resolution, List.of("Integrated / USB Camera " + deviceIndex));
                         } catch (Throwable t) {
                             if (grabber != null) {
                                 try {
@@ -124,7 +131,7 @@ public final class SensorDetector {
                         }
                     });
 
-            return future.get(1500, java.util.concurrent.TimeUnit.MILLISECONDS);
+            return future.get(6000, java.util.concurrent.TimeUnit.MILLISECONDS);
         } catch (java.util.concurrent.TimeoutException te) {
             return SourceAvailability.notDetected("Webcam not detected or device initialization timed out.");
         } catch (Throwable t) {
