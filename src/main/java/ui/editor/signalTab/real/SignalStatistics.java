@@ -24,6 +24,23 @@ public record SignalStatistics(
             return EMPTY;
         }
 
+        if (ui.editor.signalTab.nativebridge.NativeSignalBridge.isAvailable()) {
+            double[] stats = ui.editor.signalTab.nativebridge.NativeSignalBridge.calculateStatistics(samples, sampleRate);
+            if (stats != null && stats.length >= 9) {
+                return new SignalStatistics(
+                        stats[0], // min
+                        stats[1], // max
+                        stats[2], // mean
+                        stats[3], // rms
+                        stats[4], // stdDev
+                        stats[5], // peakToPeak
+                        (int) stats[6], // sampleCount
+                        stats[7], // durationSec
+                        stats[8]  // sampleRate
+                );
+            }
+        }
+
         int n = samples.length;
         double min = samples[0];
         double max = samples[0];

@@ -7,6 +7,11 @@ public class ExponentialSignalGenerator implements SignalGenerator {
 
     @Override
     public double[] generate(SignalParameters params) {
+        if (ui.editor.signalTab.nativebridge.NativeSignalBridge.isAvailable()) {
+            double[] nativeRes = ui.editor.signalTab.nativebridge.NativeSignalBridge.generateSignal(params, 4);
+            if (nativeRes != null) return nativeRes;
+        }
+
         int totalSamples = params.getTotalSamples();
         double[] samples = new double[totalSamples];
         double rate = params.getSampleRate();

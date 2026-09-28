@@ -37,6 +37,9 @@ public final class FormulaParser {
         if (expression == null || expression.isBlank()) {
             return "Expression cannot be empty.";
         }
+        if (ui.editor.signalTab.nativebridge.NativeSignalBridge.isAvailable()) {
+            return ui.editor.signalTab.nativebridge.NativeSignalBridge.validateFormula(expression);
+        }
         try {
             CompiledFormula compiled = parse(expression);
             // Test evaluation with sample numbers
