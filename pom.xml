@@ -26,6 +26,17 @@
         <app.launcher.class>ui.Launcher</app.launcher.class>
     </properties>
 
+    <repositories>
+        <repository>
+            <id>local-build-repo</id>
+            <url>file://${project.basedir}/build/local-maven-repo</url>
+        </repository>
+        <repository>
+            <id>parent-local-build-repo</id>
+            <url>file://${project.basedir}/../build/local-maven-repo</url>
+        </repository>
+    </repositories>
+
     <!-- ============ JAVAFX DEPENDENCIES ============ -->
     <!-- Maven auto-downloads the correct win/linux/mac classifier jars for you -->
     <dependencies>
@@ -87,6 +98,21 @@
             <version>0.3.28-1.5.11</version>
             <classifier>windows-x86_64</classifier>
         </dependency>
+        <dependency>
+            <groupId>org.hdfgroup</groupId>
+            <artifactId>hdf5</artifactId>
+            <version>2.0.0</version>
+        </dependency>
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-api</artifactId>
+            <version>2.0.17</version>
+        </dependency>
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-simple</artifactId>
+            <version>2.0.17</version>
+        </dependency>
     </dependencies>
 
     <build>
@@ -112,6 +138,7 @@
                     <mainClass>${app.main.class}</mainClass>
                     <options>
                         <option>--enable-native-access=javafx.graphics,ALL-UNNAMED</option>
+                        <option>-DHDF5_USE_FILE_LOCKING=FALSE</option>
                     </options>
                 </configuration>
             </plugin>
@@ -135,6 +162,33 @@
                                     </manifestEntries>
                                 </transformer>
                             </transformers>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+
+            <!-- 4) STAGE TO BUILD: Copy shaded JAR to build directory for standalone execution -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-resources-plugin</artifactId>
+                <version>3.3.1</version>
+                <executions>
+                    <execution>
+                        <id>copy-to-build</id>
+                        <phase>package</phase>
+                        <goals>
+                            <goal>copy-resources</goal>
+                        </goals>
+                        <configuration>
+                            <outputDirectory>${project.basedir}/build</outputDirectory>
+                            <resources>
+                                <resource>
+                                    <directory>${project.build.directory}</directory>
+                                    <includes>
+                                        <include>Astra.jar</include>
+                                    </includes>
+                                </resource>
+                            </resources>
                         </configuration>
                     </execution>
                 </executions>

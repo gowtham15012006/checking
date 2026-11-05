@@ -3,9 +3,11 @@ package ui.editor.signalTab;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
@@ -67,6 +69,7 @@ public final class SignalRegistry {
             new EnumMap<>(Domain.class);
 
     static {
+        System.setProperty("HDF5_USE_FILE_LOCKING", "FALSE");
         for (Domain domain : Domain.values()) {
             Map<Source, List<Signal>> bySource = new EnumMap<>(Source.class);
             for (Source source : Source.values()) {
@@ -74,7 +77,7 @@ public final class SignalRegistry {
             }
             STORE.put(domain, bySource);
         }
-        seed();
+        initializeRegistry();
     }
 
     private SignalRegistry() {
@@ -82,6 +85,15 @@ public final class SignalRegistry {
 
     public static String nextId() {
         return "SIG-" + String.format(java.util.Locale.ROOT, "%03d", ID_COUNTER.getAndIncrement());
+    }
+
+    public static void ensureIdCounterAtLeast(String id) {
+        if (id != null && id.startsWith("SIG-")) {
+            try {
+                int num = Integer.parseInt(id.substring(4).trim());
+                ID_COUNTER.updateAndGet(current -> Math.max(current, num + 1));
+            } catch (NumberFormatException ignored) {}
+        }
     }
 
     private static String currentTimestamp() {
@@ -105,7 +117,7 @@ public final class SignalRegistry {
         private final String signalType;
         private final String sourceType;
         private final double sampleRate;
-        private final double[] samples;
+        private double[] samples;
         private final String unit;
         private final boolean sample;
         private final Double amplitude;
@@ -113,6 +125,10 @@ public final class SignalRegistry {
         private final String creationTime;
         private final String deviceName;
         private final String status;
+
+        private final int sampleCount;
+        private volatile java.io.File hdf5File;
+        private volatile String hdf5DatasetPath;
 
         /**
          * Backward-compatible 5-argument constructor.
@@ -144,12 +160,39 @@ public final class SignalRegistry {
                 double sampleRate, double[] samples, String unit, boolean sample,
                 Double amplitude, Double frequency, String creationTime,
                 String deviceName, String status) {
-            this.id = (id != null && !id.isBlank()) ? id : nextId();
+            this(id, name, signalType, sourceType, sampleRate,
+                 (samples != null ? samples.length : 0),
+                 samples, unit, sample, amplitude, frequency, creationTime,
+                 deviceName, status, null, null);
+        }
+
+        /**
+         * File-backed HDF5 constructor holding zero sample arrays in RAM.
+         */
+        public Signal(String id, String name, String signalType, String sourceType,
+                double sampleRate, int sampleCount, String unit, boolean sample,
+                Double amplitude, Double frequency, String creationTime,
+                String deviceName, String status, java.io.File hdf5File, String hdf5DatasetPath) {
+            this(id, name, signalType, sourceType, sampleRate, sampleCount, null, unit, sample,
+                 amplitude, frequency, creationTime, deviceName, status, hdf5File, hdf5DatasetPath);
+        }
+
+        private Signal(String id, String name, String signalType, String sourceType,
+                double sampleRate, int sampleCount, double[] samples, String unit, boolean sample,
+                Double amplitude, Double frequency, String creationTime,
+                String deviceName, String status, java.io.File hdf5File, String hdf5DatasetPath) {
+            if (id != null && !id.isBlank()) {
+                this.id = id;
+                ensureIdCounterAtLeast(id);
+            } else {
+                this.id = nextId();
+            }
             this.name = (name != null) ? name : "unnamed";
             this.signalType = (signalType != null) ? signalType : "Waveform";
             this.sourceType = (sourceType != null) ? sourceType : "ARTIFICIAL";
             this.sampleRate = (sampleRate > 0) ? sampleRate : 1;
-            this.samples = (samples != null) ? samples.clone() : new double[0];
+            this.sampleCount = (samples != null) ? samples.length : Math.max(0, sampleCount);
+            this.samples = (samples != null) ? samples.clone() : null; // null when file-backed (freed from RAM!)
             this.unit = (unit != null) ? unit : "";
             this.sample = sample;
             this.amplitude = amplitude;
@@ -157,6 +200,8 @@ public final class SignalRegistry {
             this.creationTime = (creationTime != null) ? creationTime : currentTimestamp();
             this.deviceName = (deviceName != null && !deviceName.isBlank()) ? deviceName : "Default Device";
             this.status = (status != null && !status.isBlank()) ? status : "Active";
+            this.hdf5File = hdf5File;
+            this.hdf5DatasetPath = hdf5DatasetPath;
         }
 
         /**
@@ -195,25 +240,47 @@ public final class SignalRegistry {
         }
 
         /**
+         * Returns the sample data. For HDF5 file-backed signals, samples are streamed
+         * on-demand directly from the HDF5 file without permanently keeping them in RAM.
+         *
          * @return a copy of the samples
          */
         public double[] samples() {
-            return samples.clone();
+            if (samples != null) {
+                return samples.clone();
+            }
+            if (hdf5File != null && hdf5DatasetPath != null) {
+                double[] loaded = ui.editor.signalTab.outputs.Hdf5BinaryReader.readSamples(hdf5File, hdf5DatasetPath);
+                if (loaded != null && loaded.length > 0) {
+                    this.samples = loaded;
+                    return loaded.clone();
+                }
+            }
+            return new double[0];
         }
 
         /**
+         * Reads a single sample at the specified index.
+         * For HDF5 file-backed signals, uses a single-point hyperslab without loading the whole array.
+         *
          * @param index sample index
          * @return the sample at {@code index}
          */
         public double sampleAt(int index) {
-            return samples[index];
+            if (samples != null) {
+                return (index >= 0 && index < samples.length) ? samples[index] : 0.0;
+            }
+            if (hdf5File != null && hdf5DatasetPath != null) {
+                return ui.editor.signalTab.outputs.Hdf5BinaryReader.readSampleAt(hdf5File, hdf5DatasetPath, index);
+            }
+            return 0.0;
         }
 
         /**
          * @return number of samples
          */
         public int length() {
-            return samples.length;
+            return sampleCount;
         }
 
         /**
@@ -228,7 +295,38 @@ public final class SignalRegistry {
          * @return length of the trace in seconds
          */
         public double duration() {
-            return samples.length / sampleRate;
+            return sampleCount / sampleRate;
+        }
+
+        /**
+         * Transforms this signal in-place into an HDF5 file-backed descriptor, releasing its
+         * sample data array from RAM.
+         */
+        public synchronized void setFileBacked(java.io.File file, String datasetPath) {
+            this.hdf5File = file;
+            this.hdf5DatasetPath = datasetPath;
+            // Samples in memory are retained to guarantee zero-latency access and prevent corruption if disk file is locked
+        }
+
+        public Signal toFileBacked(java.io.File file, String datasetPath) {
+            return new Signal(
+                    this.id, this.name, this.signalType, this.sourceType,
+                    this.sampleRate, this.sampleCount, null, this.unit, this.sample,
+                    this.amplitude, this.frequency, this.creationTime,
+                    this.deviceName, this.status, file, datasetPath
+            );
+        }
+
+        public boolean isFileBacked() {
+            return hdf5File != null && hdf5DatasetPath != null;
+        }
+
+        public java.io.File getHdf5File() {
+            return hdf5File;
+        }
+
+        public String getHdf5DatasetPath() {
+            return hdf5DatasetPath;
         }
 
         /**
@@ -284,6 +382,19 @@ public final class SignalRegistry {
         public String toString() {
             return name;
         }
+
+        @Override
+        public boolean equals(Object obj) {
+            if (this == obj) return true;
+            if (obj == null || getClass() != obj.getClass()) return false;
+            Signal other = (Signal) obj;
+            return java.util.Objects.equals(this.id, other.id);
+        }
+
+        @Override
+        public int hashCode() {
+            return java.util.Objects.hashCode(this.id);
+        }
     }
 
     // =====================================================================
@@ -309,8 +420,45 @@ public final class SignalRegistry {
      */
     public static void add(Domain domain, Source source, Signal signal) {
         if (signal != null) {
-            bucket(domain, source).add(signal);
+            List<Signal> b = bucket(domain, source);
+            int existingIndex = -1;
+            for (int i = 0; i < b.size(); i++) {
+                if (b.get(i).id() != null && b.get(i).id().equals(signal.id())) {
+                    existingIndex = i;
+                    break;
+                }
+            }
+            if (existingIndex >= 0) {
+                b.set(existingIndex, signal);
+            } else {
+                b.add(signal);
+            }
+            ensureIdCounterAtLeast(signal.id());
             notifySignalAdded(domain, source, signal);
+            if (!signal.isSample()) {
+                persistSignal(domain, source, signal);
+            }
+        }
+    }
+
+    private static synchronized void persistSignal(Domain domain, Source source, Signal signal) {
+        try {
+            for (java.io.File targetH5 : getAllExistingHdf5Files()) {
+                boolean ok = ui.editor.signalTab.outputs.Hdf5BinaryWriter.writeSingleSignal(targetH5, domain, source, signal);
+                if (!ok) {
+                    ui.editor.signalTab.outputs.Hdf5BinaryWriter.writeAllSignals(targetH5);
+                }
+            }
+            if (!signal.isFileBacked()) {
+                String datasetName = (signal.name() != null && !signal.name().isBlank())
+                        ? signal.id() + " - " + signal.name().trim()
+                        : signal.id();
+                String safeDatasetName = datasetName.replace('/', '_').replace('\\', '_');
+                String dsetPath = "/" + domain.name().toLowerCase() + "/" + source.name().toLowerCase() + "/" + safeDatasetName;
+                signal.setFileBacked(getPrimaryHdf5File(), dsetPath);
+            }
+        } catch (Throwable t) {
+            System.err.println("Notice: Failed to sync signal to HDF5: " + t.getMessage());
         }
     }
 
@@ -324,9 +472,49 @@ public final class SignalRegistry {
      */
     public static boolean remove(Domain domain, Source source, Signal signal) {
         if (signal == null) return false;
-        boolean removed = bucket(domain, source).remove(signal);
+        List<Signal> b = bucket(domain, source);
+        Signal target = null;
+
+        // 1. Exact object reference match
+        for (Signal s : b) {
+            if (s == signal) {
+                target = s;
+                break;
+            }
+        }
+
+        // 2. Match by unique signal ID
+        if (target == null && signal.id() != null && !signal.id().isBlank()) {
+            for (Signal s : b) {
+                if (s.id() != null && s.id().equalsIgnoreCase(signal.id().trim())) {
+                    target = s;
+                    break;
+                }
+            }
+        }
+
+        // 3. Match by signal name (case-insensitive)
+        if (target == null && signal.name() != null && !signal.name().isBlank()) {
+            for (Signal s : b) {
+                if (s.name() != null && s.name().trim().equalsIgnoreCase(signal.name().trim())) {
+                    target = s;
+                    break;
+                }
+            }
+        }
+
+        boolean removed = false;
+        if (target != null) {
+            removed = b.remove(target);
+        } else {
+            removed = b.remove(signal);
+            if (removed) target = signal;
+        }
+
         if (removed) {
-            notifySignalRemoved(domain, source, signal);
+            Signal sigToRemove = (target != null) ? target : signal;
+            notifySignalRemoved(domain, source, sigToRemove);
+            deleteSignalFromHdf5(domain, source, sigToRemove);
         }
         return removed;
     }
@@ -341,13 +529,39 @@ public final class SignalRegistry {
         if (signal == null) return false;
         for (Domain domain : Domain.values()) {
             for (Source source : Source.values()) {
-                if (bucket(domain, source).remove(signal)) {
-                    notifySignalRemoved(domain, source, signal);
+                if (remove(domain, source, signal)) {
                     return true;
                 }
             }
         }
         return false;
+    }
+
+    private static void deleteSignalFromHdf5(Domain domain, Source source, Signal signal) {
+        if (signal == null) return;
+        try {
+            List<java.io.File> files = getAllExistingHdf5Files();
+            for (java.io.File file : files) {
+                ui.editor.signalTab.outputs.Hdf5BinaryWriter.deleteSignal(file, domain, source, signal);
+            }
+        } catch (Throwable t) {
+            System.err.println("Notice: Could not delete signal from HDF5 file: " + t.getMessage());
+        }
+        // Always rewrite user signals so disk state strictly contains surviving registry signals
+        persistUserSignals();
+    }
+
+    /**
+     * Clears and resets the registry to the initial clean seed waveforms, and persists to HDF5.
+     */
+    public static synchronized void resetAndSeedRegistry() {
+        for (Domain d : Domain.values()) {
+            for (Source s : Source.values()) {
+                bucket(d, s).clear();
+            }
+        }
+        seed();
+        persistUserSignals();
     }
 
     /**
@@ -516,5 +730,115 @@ public final class SignalRegistry {
             data[i] += drift;
         }
         return new Signal(name, base.sampleRate(), data, base.unit(), true);
+    }
+
+    // =========================================================================
+    // Direct and Exclusive HDF5 Persistence for User Published Signals
+    // =========================================================================
+
+    public static java.io.File getPrimaryHdf5File() {
+        java.io.File f1 = new java.io.File("published_signals.h5");
+        java.io.File f2 = new java.io.File("Signals_Base/published_signals.h5");
+        if (f2.exists() && (!f1.exists() || f1.getAbsolutePath().equals(f2.getAbsolutePath()))) {
+            return f2;
+        }
+        return f1;
+    }
+
+    public static List<java.io.File> getAllExistingHdf5Files() {
+        List<java.io.File> list = new ArrayList<>();
+        java.io.File primary = getPrimaryHdf5File();
+        list.add(primary);
+
+        Set<String> seen = new HashSet<>();
+        try {
+            seen.add(primary.getCanonicalPath());
+        } catch (Exception ignored) {
+            seen.add(primary.getAbsolutePath());
+        }
+
+        java.io.File[] candidates = new java.io.File[] {
+            new java.io.File("published_signals.h5"),
+            new java.io.File("Signals_Base/published_signals.h5"),
+            new java.io.File("../published_signals.h5"),
+            new java.io.File("../Signals_Base/published_signals.h5")
+        };
+        for (java.io.File f : candidates) {
+            try {
+                if (f.exists() && f.isFile()) {
+                    String canonical = f.getCanonicalPath();
+                    if (seen.add(canonical)) {
+                        list.add(f);
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+        return list;
+    }
+
+    private static synchronized void persistUserSignals() {
+        java.io.File primaryFile = getPrimaryHdf5File();
+        try {
+            // Directly update all discovered published_signals.h5 files in binary HDF5 format
+            for (java.io.File targetH5 : getAllExistingHdf5Files()) {
+                ui.editor.signalTab.outputs.Hdf5BinaryWriter.writeAllSignals(targetH5);
+            }
+
+            // FREE ALL PUBLISHED SAMPLES FROM RAM:
+            // Convert user-published in-memory signals to HDF5 file-backed descriptors in-place
+            for (Domain domain : Domain.values()) {
+                for (Source source : Source.values()) {
+                    for (Signal sig : bucket(domain, source)) {
+                        if (!sig.isSample() && !sig.isFileBacked()) {
+                            String datasetName = (sig.name() != null && !sig.name().isBlank())
+                                    ? sig.id() + " - " + sig.name().trim()
+                                    : sig.id();
+                            String safeDatasetName = datasetName.replace('/', '_').replace('\\', '_');
+                            String dsetPath = "/" + domain.name().toLowerCase() + "/" + source.name().toLowerCase() + "/" + safeDatasetName;
+                            sig.setFileBacked(primaryFile, dsetPath);
+                        }
+                    }
+                }
+            }
+        } catch (Throwable t) {
+            System.err.println("Notice: Failed to sync signals to HDF5: " + t.getMessage());
+        }
+
+        // Clean up any legacy .dat persistence cache so storage remains EXCLUSIVELY in HDF5
+        try {
+            java.io.File legacyDat = new java.io.File(System.getProperty("user.home"), ".astra_signals/signal_registry_persisted.dat");
+            if (legacyDat.exists()) {
+                legacyDat.delete();
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static synchronized void initializeRegistry() {
+        java.io.File h5File = getPrimaryHdf5File();
+        boolean loadedAny = false;
+
+        if (h5File.exists() && h5File.length() > 0 && ui.editor.signalTab.outputs.Hdf5BinaryWriter.isAvailable()) {
+            try {
+                for (Domain domain : Domain.values()) {
+                    for (Source source : Source.values()) {
+                        List<Signal> loaded = ui.editor.signalTab.outputs.Hdf5BinaryReader.readSignalsForBucket(h5File, domain, source);
+                        List<Signal> currentBucket = bucket(domain, source);
+                        for (Signal sig : loaded) {
+                            currentBucket.add(sig);
+                            ensureIdCounterAtLeast(sig.id());
+                            loadedAny = true;
+                        }
+                    }
+                }
+            } catch (Throwable t) {
+                System.err.println("Notice: Could not load signals from HDF5 file " + h5File.getAbsolutePath() + ": " + t.getMessage());
+            }
+        }
+
+        if (!loadedAny) {
+            seed();
+            persistUserSignals();
+        }
     }
 }

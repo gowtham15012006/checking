@@ -92,6 +92,7 @@ public final class UI_Main extends Application {
      * @param args ignored
      */
     public static void main(String[] args) {
+        System.setProperty("HDF5_USE_FILE_LOCKING", "FALSE");
         launch(args);
     }
 

@@ -16,6 +16,7 @@ public enum RealSourceType {
     MAGNETOMETER("Magnetometer", "Environmental", 20.0, "µT", "🧭"),
     SERIAL("External Serial Device", "Serial / COM Port", 100.0, "°C", "🔌"),
     TCP_IP("TCP/IP Device", "Network Stream", 50.0, "val", "🌐"),
+    TEMPERATURE_SENSOR("Temperature Sensor", "Thermal / Environmental", 10.0, "°C", "🌡"),
     CSV_REPLAY("CSV / File Replay", "Recorded Feed", 100.0, "val", "📁");
 
     private final String displayName;

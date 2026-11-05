@@ -1,11 +1,19 @@
 #include <jni.h>
+#if __has_include("../include/AstraEngine.h")
+#include "../include/AstraEngine.h"
+#include "../include/Generators.hpp"
+#include "../include/FormulaEngine.hpp"
+#include "../include/DspStatistics.hpp"
+#else
 #include "AstraEngine.h"
 #include "Generators.hpp"
 #include "FormulaEngine.hpp"
 #include "DspStatistics.hpp"
+#endif
 #include <string>
 #include <vector>
 #include <memory>
+#include <cmath>
 #include <exception>
 
 // Exported C-linkage JNI native method entry points conforming to Java Native Interface spec
@@ -253,4 +261,27 @@ ASTRA_EXPORT jdoubleArray JNICALL Java_ui_editor_signalTab_nativebridge_NativeSi
     }
 }
 
+ASTRA_EXPORT jdouble JNICALL Java_ui_editor_signalTab_nativebridge_NativeSignalBridge_nativeSimSensorStep(
+    JNIEnv* /*env*/, jclass /*clazz*/,
+    jdouble currentTemp,
+    jdouble ambientTemp,
+    jdouble heatWatts,
+    jdouble rth,
+    jdouble cth,
+    jdouble dt,
+    jboolean fanActive,
+    jboolean throttled
+) {
+    double effHeat = throttled ? (heatWatts * 0.70) : heatWatts;
+    double effRth = fanActive ? (rth * 0.20) : rth;
+    double fanAirflowWatts = fanActive ? 15.0 : 0.0;
+    double dissipation = ((currentTemp - ambientTemp) / (effRth > 0.001 ? effRth : 0.001)) + fanAirflowWatts;
+    double net = effHeat - dissipation;
+    double delta = (net / (cth > 0.001 ? cth : 1.0)) * dt;
+    return currentTemp + delta;
+}
+
 } // extern "C"
+
+
+

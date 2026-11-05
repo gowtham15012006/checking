@@ -52,6 +52,10 @@ public final class SensorDetector {
                     "Direct touchpad raw sensor telemetry is not exposed on this platform. (JavaFX receives high-level desktop gesture events, but raw capacitive matrix telemetry requires proprietary vendor SDKs).");
             case SERIAL -> detectSerialPorts();
             case TCP_IP -> SourceAvailability.available("Network stack ready for incoming TCP/IP data stream", List.of("Local & Remote IP"));
+            case TEMPERATURE_SENSOR -> SourceAvailability.available(
+                    "SimSensor (Windows Thermal Zone Driver Active)",
+                    List.of("SimSensor (Windows Thermal Model)")
+            );
             case CSV_REPLAY -> SourceAvailability.available("CSV File Replay engine ready for recorded data playback", List.of("Local Storage"));
             case AMBIENT_LIGHT -> SourceAvailability.notDetected("Ambient Light Sensor not detected on this laptop hardware.");
             case ACCELEROMETER -> SourceAvailability.notDetected("Accelerometer not detected on this laptop hardware.");

@@ -1,4 +1,8 @@
+#if __has_include("../include/DspStatistics.hpp")
+#include "../include/DspStatistics.hpp"
+#else
 #include "DspStatistics.hpp"
+#endif
 #include <cmath>
 #include <algorithm>
 #include <limits>

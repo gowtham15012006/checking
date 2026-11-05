@@ -30,10 +30,13 @@ import javafx.scene.control.Alert.AlertType;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.ComboBox;
+import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Label;
+import javafx.scene.control.MenuItem;
 import javafx.scene.control.ProgressBar;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.Separator;
+import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.control.Slider;
 import javafx.scene.control.SplitPane;
 import javafx.scene.control.TableColumn;
@@ -42,6 +45,7 @@ import javafx.scene.control.TextField;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
 import javafx.scene.control.Tooltip;
+import javafx.scene.input.KeyCode;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
 import javafx.scene.layout.BorderPane;
@@ -78,6 +82,7 @@ import ui.editor.signalTab.real.TcpSignalSource;
 import ui.editor.signalTab.real.TouchpadSignalSource;
 import ui.editor.signalTab.real.UnsupportedHardwareSource;
 import ui.editor.signalTab.real.WebcamSignalSource;
+import ui.editor.signalTab.real.TemperatureSignalSource;
 
 /**
  * Production Feed Real ingestion interface, opened from the Signals ribbon "Sensors" group.
@@ -150,7 +155,6 @@ public final class UI_Signal_FeedReal_Main {
     private static TextField nameField;
     private static TextField unitField;
     private static Button publishBtn;
-    private static Button exportCsvBtn;
     private static Button openCompareBtn;
     private static Label feedbackLabel;
     private static Label footerLabel;
@@ -217,6 +221,27 @@ public final class UI_Signal_FeedReal_Main {
     private static Label csvPathLabel;
     private static ComboBox<String> csvSpeedCombo;
     private static Label csvInfoLabel;
+
+    // Temperature Sensor (SimSensor ACPI Thermal Zone)
+    private static TextField tempAmbientField;
+    private static TextField tempForceField;
+    private static TextField tempThrottleField;
+    private static TextField tempFanField;
+    private static TextField tempHotField;
+    private static Slider tempHeatLoadSlider;
+    private static Label tempHeatLoadLabel;
+    private static ComboBox<Integer> tempRateCombo;
+    private static ComboBox<TemperatureSignalSource.TemperatureUnit> tempUnitCombo;
+    private static ComboBox<String> tempDurationCombo;
+    private static VBox simSensorBox;
+    private static Label tempAcpiTmpLabel;
+    private static Label tempFanStatusLabel;
+    private static Label tempThrottleStatusLabel;
+    private static Label tempHotStatusLabel;
+    private static Label tempTripNoteLabel;
+    private static Button btnJumpThrottle;
+    private static Button btnJumpFan;
+    private static Button btnJumpHot;
 
     public record SampleRow(int index, String time, String value) {
     }
@@ -482,7 +507,7 @@ public final class UI_Signal_FeedReal_Main {
     }
 
     private static VBox buildRegistrationBox() {
-        Label title = new Label("SIGNAL REGISTRATION & EXPORT");
+        Label title = new Label("SIGNAL REGISTRATION");
         title.setStyle("-fx-font-size: 11px; -fx-font-weight: bold; -fx-text-fill: #5cb3f0;");
 
         Label nameLbl = new Label("Signal Name:");
@@ -508,17 +533,12 @@ public final class UI_Signal_FeedReal_Main {
         publishBtn.setTooltip(new Tooltip("Register signal into SignalRegistry (Domain: SENSOR, Source: REAL)"));
         publishBtn.setOnAction(e -> publishSignalToRegistry());
 
-        exportCsvBtn = new Button("Export CSV...");
-        exportCsvBtn.setDisable(true);
-        exportCsvBtn.setStyle("-fx-font-size: 11px; -fx-padding: 4 10 4 10;");
-        exportCsvBtn.setOnAction(e -> exportAcquiredSignalCsv());
-
         openCompareBtn = new Button("Open Compare ➔");
         openCompareBtn.setVisible(false);
         openCompareBtn.setStyle("-fx-background-color: transparent; -fx-border-color: #1f6fb2; -fx-border-radius: 3; -fx-text-fill: #5cb3f0; -fx-font-size: 11px; -fx-cursor: hand;");
         openCompareBtn.setOnAction(e -> openCompareWindow());
 
-        HBox actionRow = new HBox(8, exportCsvBtn, openCompareBtn);
+        HBox actionRow = new HBox(8, openCompareBtn);
         actionRow.setAlignment(Pos.CENTER_LEFT);
 
         feedbackLabel = new Label();
@@ -781,7 +801,11 @@ public final class UI_Signal_FeedReal_Main {
                 delBtn.setStyle("-fx-font-size: 10px; -fx-padding: 1 6 1 6; -fx-text-fill: #e74c3c;");
                 delBtn.setOnAction(e -> {
                     Signal realSig = getTableView().getItems().get(getIndex());
-                    SignalRegistry.remove(Domain.SENSOR, Source.REAL, realSig);
+                    if (realSig != null) {
+                        SignalRegistry.remove(Domain.SENSOR, Source.REAL, realSig);
+                        feedbackLabel.setStyle("-fx-text-fill: #e67e22; -fx-font-size: 11px;");
+                        feedbackLabel.setText("✓ Signal '" + realSig.name() + "' (" + realSig.id() + ") removed from Registry and deleted from HDF5 file.");
+                    }
                 });
             }
 
@@ -794,6 +818,41 @@ public final class UI_Signal_FeedReal_Main {
 
         registeredSignalsTable.getColumns().setAll(idCol, nameCol, devCol, rateCol, samplesCol, durCol, unitCol, actionCol);
         registeredSignalsTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+
+        registeredSignalsTable.setOnKeyPressed(event -> {
+            if (event.getCode() == KeyCode.DELETE || event.getCode() == KeyCode.BACK_SPACE) {
+                Signal sel = registeredSignalsTable.getSelectionModel().getSelectedItem();
+                if (sel != null) {
+                    SignalRegistry.remove(Domain.SENSOR, Source.REAL, sel);
+                    feedbackLabel.setStyle("-fx-text-fill: #e67e22; -fx-font-size: 11px;");
+                    feedbackLabel.setText("✓ Signal '" + sel.name() + "' (" + sel.id() + ") removed from Registry and deleted from HDF5 file.");
+                    event.consume();
+                }
+            }
+        });
+
+        ContextMenu contextMenu = new ContextMenu();
+        MenuItem compareItem = new MenuItem("Compare Signal");
+        compareItem.setOnAction(e -> {
+            Signal sel = registeredSignalsTable.getSelectionModel().getSelectedItem();
+            var artList = SignalRegistry.list(Domain.SENSOR, Source.ARTIFICIAL);
+            Signal art = artList.isEmpty() ? null : artList.get(0);
+            if (art != null && sel != null) {
+                UI_Signal_SensorCompare_Main.open(activeIde, art, sel);
+            }
+        });
+        MenuItem delItem = new MenuItem("Delete Signal");
+        delItem.setStyle("-fx-text-fill: #e74c3c; -fx-font-weight: bold;");
+        delItem.setOnAction(e -> {
+            Signal sel = registeredSignalsTable.getSelectionModel().getSelectedItem();
+            if (sel != null) {
+                SignalRegistry.remove(Domain.SENSOR, Source.REAL, sel);
+                feedbackLabel.setStyle("-fx-text-fill: #e67e22; -fx-font-size: 11px;");
+                feedbackLabel.setText("✓ Signal '" + sel.name() + "' (" + sel.id() + ") removed from Registry and deleted from HDF5 file.");
+            }
+        });
+        contextMenu.getItems().addAll(compareItem, new SeparatorMenuItem(), delItem);
+        registeredSignalsTable.setContextMenu(contextMenu);
 
         return new VBox(4, title, registeredSignalsTable);
     }
@@ -852,6 +911,7 @@ public final class UI_Signal_FeedReal_Main {
             case TOUCHPAD -> buildTouchpadConfig(avail);
             case SERIAL -> buildSerialConfig(avail);
             case TCP_IP -> buildTcpConfig(avail);
+            case TEMPERATURE_SENSOR -> buildTemperatureConfig(avail);
             case CSV_REPLAY -> buildCsvReplayConfig(avail);
             default -> buildUnsupportedConfig(type, avail);
         }
@@ -1163,6 +1223,382 @@ public final class UI_Signal_FeedReal_Main {
         );
     }
 
+    private static void buildTemperatureConfig(SourceAvailability avail) {
+        Label modelLbl = new Label("Sensor Architecture / Driver:");
+        modelLbl.getStyleClass().add("signal-compare-controls-label");
+        Label modelBadge = new Label("SimSensor (Windows Thermal Zone Model)");
+        modelBadge.setStyle("-fx-font-size: 11px; -fx-font-weight: bold; -fx-text-fill: #5cb3f0; -fx-padding: 3 8 3 8; -fx-background-color: rgba(92,179,240,0.12); -fx-background-radius: 4; -fx-border-color: #3e5062; -fx-border-radius: 4;");
+
+        // --- SimSensor (ACPI Thermal Zone) Container ---
+        simSensorBox = new VBox(6);
+
+        Label ambLbl = new Label("Ambient Baseline Temp (°C):");
+        ambLbl.getStyleClass().add("signal-compare-controls-label");
+        tempAmbientField = new TextField("25.0");
+        tempAmbientField.textProperty().addListener((obs, oldV, newV) -> {
+            try {
+                double a = Double.parseDouble(newV.trim());
+                if (sensorManager.getActiveSource() instanceof TemperatureSignalSource tempSrc) {
+                    tempSrc.setAmbientTempC(a);
+                }
+            } catch (Exception ignored) {
+            }
+        });
+
+        Label heatLbl = new Label("Thermal Heat Load (Watts):");
+        heatLbl.getStyleClass().add("signal-compare-controls-label");
+        tempHeatLoadLabel = new Label("15.0 W (Normal Load)");
+        tempHeatLoadLabel.setStyle("-fx-font-size: 11px; -fx-text-fill: #5cb3f0;");
+        tempHeatLoadSlider = new Slider(0.0, 50.0, 15.0);
+        tempHeatLoadSlider.setShowTickMarks(true);
+        tempHeatLoadSlider.setShowTickLabels(true);
+        tempHeatLoadSlider.setMajorTickUnit(10.0);
+        tempHeatLoadSlider.setBlockIncrement(5.0);
+        tempHeatLoadSlider.valueProperty().addListener((obs, oldV, newV) -> {
+            double v = newV.doubleValue();
+            String loadDesc = v < 8.0 ? "Idle" : (v < 25.0 ? "Normal Load" : (v < 38.0 ? "Heavy Load" : "Thermal Stress"));
+            tempHeatLoadLabel.setText(String.format(Locale.ROOT, "%.1f W (%s)", v, loadDesc));
+            if (sensorManager.getActiveSource() instanceof TemperatureSignalSource tempSrc) {
+                tempSrc.setHeatLoadWatts(v);
+            }
+        });
+
+        // Quick thermal stress / idle preset buttons
+        Label presetsLbl = new Label("Quick Heat Load Presets:");
+        presetsLbl.setStyle("-fx-font-size: 10px; -fx-text-fill: #9aa5b1;");
+        Button btnCool = new Button("❄️ Cool (0W)");
+        Button btnIdle = new Button("🟢 Idle (5W)");
+        Button btnNorm = new Button("🟡 Normal (15W)");
+        Button btnStress = new Button("🔥 Stress (35W)");
+
+        String presetBtnStyle = "-fx-font-size: 10px; -fx-padding: 3 6 3 6; -fx-background-color: #2b3947; -fx-text-fill: white; -fx-background-radius: 3; -fx-cursor: hand;";
+        for (Button b : new Button[]{btnCool, btnIdle, btnNorm, btnStress}) {
+            b.setStyle(presetBtnStyle);
+        }
+        btnCool.setOnAction(e -> tempHeatLoadSlider.setValue(0.0));
+        btnIdle.setOnAction(e -> tempHeatLoadSlider.setValue(5.0));
+        btnNorm.setOnAction(e -> tempHeatLoadSlider.setValue(15.0));
+        btnStress.setOnAction(e -> tempHeatLoadSlider.setValue(35.0));
+
+        HBox presetsRow = new HBox(5, btnCool, btnIdle, btnNorm, btnStress);
+        presetsRow.setAlignment(Pos.CENTER_LEFT);
+
+        // --- Custom / Default Trip Points Configuration ---
+        Label threshHeader = new Label("Temperature Trip Thresholds (Custom / Default):");
+        threshHeader.getStyleClass().add("signal-compare-controls-label");
+
+        Label thrLbl = new Label("Throttle:");
+        thrLbl.setStyle("-fx-font-size: 10px; -fx-text-fill: #9aa5b1;");
+        tempThrottleField = new TextField("55.0");
+        tempThrottleField.setPrefWidth(50);
+
+        Label fanLbl = new Label("Fan:");
+        fanLbl.setStyle("-fx-font-size: 10px; -fx-text-fill: #9aa5b1;");
+        tempFanField = new TextField("70.0");
+        tempFanField.setPrefWidth(50);
+
+        Label hotLbl = new Label("Hot:");
+        hotLbl.setStyle("-fx-font-size: 10px; -fx-text-fill: #9aa5b1;");
+        tempHotField = new TextField("85.0");
+        tempHotField.setPrefWidth(50);
+
+        Button btnDefaultThresh = new Button("Defaults");
+        btnDefaultThresh.setStyle("-fx-font-size: 10px; -fx-padding: 2 6 2 6; -fx-background-color: #34495e; -fx-text-fill: white; -fx-background-radius: 3; -fx-cursor: hand;");
+
+        HBox threshInputsRow = new HBox(5, thrLbl, tempThrottleField, fanLbl, tempFanField, hotLbl, tempHotField, btnDefaultThresh);
+        threshInputsRow.setAlignment(Pos.CENTER_LEFT);
+
+        // Direct Temperature Jump / Force Controls
+        Label forceLbl = new Label("Direct Temperature Force / Jump (°C):");
+        forceLbl.getStyleClass().add("signal-compare-controls-label");
+
+        tempForceField = new TextField("25.0");
+        tempForceField.setPrefWidth(70);
+        tempForceField.setPromptText("°C");
+
+        Button btnSetTemp = new Button("Apply Temp");
+        btnSetTemp.setStyle("-fx-font-size: 10px; -fx-padding: 3 8 3 8; -fx-background-color: #1f6fb2; -fx-text-fill: white; -fx-background-radius: 3; -fx-cursor: hand;");
+        btnSetTemp.setOnAction(e -> {
+            try {
+                double targetC = Double.parseDouble(tempForceField.getText().trim());
+                if (sensorManager.getActiveSource() instanceof TemperatureSignalSource tempSrc) {
+                    tempSrc.setCurrentTempC(targetC);
+                }
+            } catch (Exception ignored) {
+            }
+            updateLiveTemperatureBadges();
+        });
+
+        Button btnJump25 = new Button("25°C");
+        btnJumpThrottle = new Button("55°C (Throttle)");
+        btnJumpFan = new Button("70°C (Fan)");
+        btnJumpHot = new Button("85°C (Hot)");
+        for (Button b : new Button[]{btnJump25, btnJumpThrottle, btnJumpFan, btnJumpHot}) {
+            b.setStyle(presetBtnStyle);
+        }
+
+        Runnable syncThresholds = () -> {
+            double thr = 55.0, fan = 70.0, hot = 85.0;
+            try { thr = Double.parseDouble(tempThrottleField.getText().trim()); } catch (Exception ignored) {}
+            try { fan = Double.parseDouble(tempFanField.getText().trim()); } catch (Exception ignored) {}
+            try { hot = Double.parseDouble(tempHotField.getText().trim()); } catch (Exception ignored) {}
+
+            if (sensorManager.getActiveSource() instanceof TemperatureSignalSource tempSrc) {
+                tempSrc.setPassiveTripC(thr);
+                tempSrc.setActiveTripC(fan);
+                tempSrc.setHotTripC(hot);
+            }
+
+            if (btnJumpThrottle != null) {
+                btnJumpThrottle.setText(String.format(Locale.ROOT, "%.0f°C (Throttle)", thr));
+            }
+            if (btnJumpFan != null) {
+                btnJumpFan.setText(String.format(Locale.ROOT, "%.0f°C (Fan)", fan));
+            }
+            if (btnJumpHot != null) {
+                btnJumpHot.setText(String.format(Locale.ROOT, "%.0f°C (Hot)", hot));
+            }
+            if (tempTripNoteLabel != null) {
+                tempTripNoteLabel.setText(String.format(Locale.ROOT, "Throttle: %.1f°C | Fan: %.1f°C | Hot: %.1f°C", thr, fan, hot));
+            }
+            updateLiveTemperatureBadges();
+        };
+
+        tempThrottleField.textProperty().addListener((o, ov, nv) -> syncThresholds.run());
+        tempFanField.textProperty().addListener((o, ov, nv) -> syncThresholds.run());
+        tempHotField.textProperty().addListener((o, ov, nv) -> syncThresholds.run());
+
+        btnDefaultThresh.setOnAction(e -> {
+            tempThrottleField.setText("55.0");
+            tempFanField.setText("70.0");
+            tempHotField.setText("85.0");
+            syncThresholds.run();
+        });
+
+        btnJump25.setOnAction(e -> {
+            tempForceField.setText("25.0");
+            if (sensorManager.getActiveSource() instanceof TemperatureSignalSource tempSrc) {
+                tempSrc.setCurrentTempC(25.0);
+            }
+            updateLiveTemperatureBadges();
+        });
+        btnJumpThrottle.setOnAction(e -> {
+            double v = 55.0;
+            try { v = Double.parseDouble(tempThrottleField.getText().trim()); } catch (Exception ignored) {}
+            tempForceField.setText(String.format(Locale.ROOT, "%.1f", v));
+            if (sensorManager.getActiveSource() instanceof TemperatureSignalSource tempSrc) {
+                tempSrc.setCurrentTempC(v);
+            }
+            updateLiveTemperatureBadges();
+        });
+        btnJumpFan.setOnAction(e -> {
+            double v = 70.0;
+            try { v = Double.parseDouble(tempFanField.getText().trim()); } catch (Exception ignored) {}
+            tempForceField.setText(String.format(Locale.ROOT, "%.1f", v));
+            if (sensorManager.getActiveSource() instanceof TemperatureSignalSource tempSrc) {
+                tempSrc.setCurrentTempC(v);
+            }
+            updateLiveTemperatureBadges();
+        });
+        btnJumpHot.setOnAction(e -> {
+            double v = 85.0;
+            try { v = Double.parseDouble(tempHotField.getText().trim()); } catch (Exception ignored) {}
+            tempForceField.setText(String.format(Locale.ROOT, "%.1f", v));
+            if (sensorManager.getActiveSource() instanceof TemperatureSignalSource tempSrc) {
+                tempSrc.setCurrentTempC(v);
+            }
+            updateLiveTemperatureBadges();
+        });
+
+        HBox forceRow = new HBox(5, tempForceField, btnSetTemp, btnJump25, btnJumpThrottle, btnJumpFan, btnJumpHot);
+        forceRow.setAlignment(Pos.CENTER_LEFT);
+
+        // ACPI Telemetry & Trip Points Card
+        Label acpiHeader = new Label("ACPI THERMAL ZONE TELEMETRY");
+        acpiHeader.setStyle("-fx-font-size: 10.5px; -fx-font-weight: bold; -fx-text-fill: #5cb3f0;");
+
+        tempAcpiTmpLabel = new Label("2982 dK (25.00 °C)");
+        tempAcpiTmpLabel.setStyle("-fx-font-size: 11px; -fx-font-weight: bold; -fx-text-fill: #ecf0f1;");
+
+        tempFanStatusLabel = new Label("FAN IDLE");
+        tempFanStatusLabel.setStyle("-fx-background-color: #7f8c8d; -fx-text-fill: white; -fx-padding: 2 6 2 6; -fx-background-radius: 3; -fx-font-size: 10px;");
+
+        tempThrottleStatusLabel = new Label("NOMINAL");
+        tempThrottleStatusLabel.setStyle("-fx-background-color: #2980b9; -fx-text-fill: white; -fx-padding: 2 6 2 6; -fx-background-radius: 3; -fx-font-size: 10px;");
+
+        tempHotStatusLabel = new Label("NOMINAL");
+        tempHotStatusLabel.setStyle("-fx-background-color: #27ae60; -fx-text-fill: white; -fx-padding: 2 6 2 6; -fx-background-radius: 3; -fx-font-size: 10px;");
+
+        HBox tmpRow = new HBox(6, new Label("ACPI _TMP:"), tempAcpiTmpLabel);
+        tmpRow.setAlignment(Pos.CENTER_LEFT);
+        ((Label) tmpRow.getChildren().get(0)).setStyle("-fx-font-size: 10.5px; -fx-text-fill: #9aa5b1;");
+
+        HBox fanRow = new HBox(6, new Label("Active Cooling (_AL0):"), tempFanStatusLabel);
+        fanRow.setAlignment(Pos.CENTER_LEFT);
+        ((Label) fanRow.getChildren().get(0)).setStyle("-fx-font-size: 10.5px; -fx-text-fill: #9aa5b1;");
+
+        HBox throttleRow = new HBox(6, new Label("Passive Trip (_PSV):"), tempThrottleStatusLabel);
+        throttleRow.setAlignment(Pos.CENTER_LEFT);
+        ((Label) throttleRow.getChildren().get(0)).setStyle("-fx-font-size: 10.5px; -fx-text-fill: #9aa5b1;");
+
+        HBox hotRow = new HBox(6, new Label("Thermal Status:"), tempHotStatusLabel);
+        hotRow.setAlignment(Pos.CENTER_LEFT);
+        ((Label) hotRow.getChildren().get(0)).setStyle("-fx-font-size: 10.5px; -fx-text-fill: #9aa5b1;");
+
+        tempTripNoteLabel = new Label("Throttle: 55.0°C | Fan: 70.0°C | Hot: 85.0°C");
+        tempTripNoteLabel.setStyle("-fx-font-size: 9.5px; -fx-text-fill: #7f8c8d;");
+
+        VBox acpiCard = new VBox(4, acpiHeader, tmpRow, fanRow, throttleRow, hotRow, tempTripNoteLabel);
+        acpiCard.setStyle("-fx-background-color: rgba(255,255,255,0.04); -fx-border-color: #3e5062; -fx-border-radius: 4; -fx-padding: 8;");
+
+        simSensorBox.getChildren().addAll(
+                ambLbl, tempAmbientField,
+                threshHeader, threshInputsRow,
+                heatLbl, tempHeatLoadSlider, tempHeatLoadLabel,
+                presetsLbl, presetsRow,
+                forceLbl, forceRow,
+                acpiCard
+        );
+
+        // --- Shared Rate, Unit & Duration Controls ---
+        Label unitLbl = new Label("Display Unit:");
+        unitLbl.getStyleClass().add("signal-compare-controls-label");
+        tempUnitCombo = new ComboBox<>();
+        tempUnitCombo.getItems().addAll(TemperatureSignalSource.TemperatureUnit.values());
+        tempUnitCombo.setValue(TemperatureSignalSource.TemperatureUnit.CELSIUS);
+        tempUnitCombo.setOnAction(e -> {
+            if (tempUnitCombo.getValue() != null) {
+                unitField.setText(tempUnitCombo.getValue().getSymbol());
+                yAxis.setLabel("Temperature (" + tempUnitCombo.getValue().getSymbol() + ")");
+            }
+        });
+
+        Label rateLbl = new Label("Sampling Rate:");
+        rateLbl.getStyleClass().add("signal-compare-controls-label");
+        tempRateCombo = new ComboBox<>();
+        tempRateCombo.getItems().addAll(1, 5, 10, 20, 50);
+        tempRateCombo.setValue(10);
+
+        HBox rateUnitRow = new HBox(8,
+                new VBox(2, rateLbl, tempRateCombo),
+                new VBox(2, unitLbl, tempUnitCombo));
+
+        Label durLbl = new Label("Duration:");
+        durLbl.getStyleClass().add("signal-compare-controls-label");
+        tempDurationCombo = new ComboBox<>();
+        tempDurationCombo.getItems().addAll("Continuous (Manual Stop)", "5.0 s", "10.0 s", "30.0 s", "60.0 s");
+        tempDurationCombo.setValue("Continuous (Manual Stop)");
+        tempDurationCombo.setMaxWidth(Double.MAX_VALUE);
+
+        dynamicConfigContainer.getChildren().addAll(
+                modelLbl, modelBadge,
+                simSensorBox,
+                rateUnitRow,
+                durLbl, tempDurationCombo
+        );
+
+        resetLiveTemperatureBadges();
+    }
+
+    private static void updateLiveTemperatureBadges() {
+        if (sensorManager.getActiveSource() instanceof TemperatureSignalSource tempSrc) {
+            double currentC = tempSrc.getCurrentTempC();
+            long deciK = Math.round((currentC + 273.15) * 10.0);
+
+            if (tempAcpiTmpLabel != null) {
+                tempAcpiTmpLabel.setText(String.format(Locale.ROOT, "%d dK (%.2f °C)", deciK, currentC));
+            }
+
+            if (tempFanStatusLabel != null) {
+                if (tempSrc.isFanActive()) {
+                    tempFanStatusLabel.setText("❄️ FAN ON");
+                    tempFanStatusLabel.setStyle("-fx-background-color: #27ae60; -fx-text-fill: white; -fx-font-weight: bold; -fx-padding: 2 6 2 6; -fx-background-radius: 3; -fx-font-size: 10px;");
+                } else {
+                    tempFanStatusLabel.setText("FAN IDLE");
+                    tempFanStatusLabel.setStyle("-fx-background-color: #7f8c8d; -fx-text-fill: white; -fx-padding: 2 6 2 6; -fx-background-radius: 3; -fx-font-size: 10px;");
+                }
+            }
+
+            if (tempThrottleStatusLabel != null) {
+                if (tempSrc.isThrottled()) {
+                    tempThrottleStatusLabel.setText("⚠️ THROTTLED");
+                    tempThrottleStatusLabel.setStyle("-fx-background-color: #e67e22; -fx-text-fill: white; -fx-font-weight: bold; -fx-padding: 2 6 2 6; -fx-background-radius: 3; -fx-font-size: 10px;");
+                } else {
+                    tempThrottleStatusLabel.setText("NOMINAL");
+                    tempThrottleStatusLabel.setStyle("-fx-background-color: #2980b9; -fx-text-fill: white; -fx-padding: 2 6 2 6; -fx-background-radius: 3; -fx-font-size: 10px;");
+                }
+            }
+
+            if (tempHotStatusLabel != null) {
+                if (tempSrc.isHotAlert()) {
+                    tempHotStatusLabel.setText("🔥 CRITICAL HOT");
+                    tempHotStatusLabel.setStyle("-fx-background-color: #c0392b; -fx-text-fill: white; -fx-font-weight: bold; -fx-padding: 2 6 2 6; -fx-background-radius: 3; -fx-font-size: 10px;");
+                } else {
+                    tempHotStatusLabel.setText("NOMINAL");
+                    tempHotStatusLabel.setStyle("-fx-background-color: #27ae60; -fx-text-fill: white; -fx-padding: 2 6 2 6; -fx-background-radius: 3; -fx-font-size: 10px;");
+                }
+            }
+        } else {
+            // Before starting acquisition, display preview based on input field
+            try {
+                double targetC = Double.parseDouble(tempForceField != null && !tempForceField.getText().isBlank() ? tempForceField.getText().trim() : "25.0");
+                double thr = Double.parseDouble(tempThrottleField != null && !tempThrottleField.getText().isBlank() ? tempThrottleField.getText().trim() : "55.0");
+                double fan = Double.parseDouble(tempFanField != null && !tempFanField.getText().isBlank() ? tempFanField.getText().trim() : "70.0");
+                double hot = Double.parseDouble(tempHotField != null && !tempHotField.getText().isBlank() ? tempHotField.getText().trim() : "85.0");
+
+                long deciK = Math.round((targetC + 273.15) * 10.0);
+                if (tempAcpiTmpLabel != null) {
+                    tempAcpiTmpLabel.setText(String.format(Locale.ROOT, "%d dK (%.2f °C)", deciK, targetC));
+                }
+                if (tempFanStatusLabel != null) {
+                    if (targetC >= fan) {
+                        tempFanStatusLabel.setText("❄️ FAN ON");
+                        tempFanStatusLabel.setStyle("-fx-background-color: #27ae60; -fx-text-fill: white; -fx-font-weight: bold; -fx-padding: 2 6 2 6; -fx-background-radius: 3; -fx-font-size: 10px;");
+                    } else {
+                        tempFanStatusLabel.setText("FAN IDLE");
+                        tempFanStatusLabel.setStyle("-fx-background-color: #7f8c8d; -fx-text-fill: white; -fx-padding: 2 6 2 6; -fx-background-radius: 3; -fx-font-size: 10px;");
+                    }
+                }
+                if (tempThrottleStatusLabel != null) {
+                    if (targetC >= thr) {
+                        tempThrottleStatusLabel.setText("⚠️ THROTTLED");
+                        tempThrottleStatusLabel.setStyle("-fx-background-color: #e67e22; -fx-text-fill: white; -fx-font-weight: bold; -fx-padding: 2 6 2 6; -fx-background-radius: 3; -fx-font-size: 10px;");
+                    } else {
+                        tempThrottleStatusLabel.setText("NOMINAL");
+                        tempThrottleStatusLabel.setStyle("-fx-background-color: #2980b9; -fx-text-fill: white; -fx-padding: 2 6 2 6; -fx-background-radius: 3; -fx-font-size: 10px;");
+                    }
+                }
+                if (tempHotStatusLabel != null) {
+                    if (targetC >= hot) {
+                        tempHotStatusLabel.setText("🔥 CRITICAL HOT");
+                        tempHotStatusLabel.setStyle("-fx-background-color: #c0392b; -fx-text-fill: white; -fx-font-weight: bold; -fx-padding: 2 6 2 6; -fx-background-radius: 3; -fx-font-size: 10px;");
+                    } else {
+                        tempHotStatusLabel.setText("NOMINAL");
+                        tempHotStatusLabel.setStyle("-fx-background-color: #27ae60; -fx-text-fill: white; -fx-padding: 2 6 2 6; -fx-background-radius: 3; -fx-font-size: 10px;");
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+    }
+
+    private static void resetLiveTemperatureBadges() {
+        if (tempAcpiTmpLabel != null) {
+            tempAcpiTmpLabel.setText("2982 dK (25.00 °C)");
+        }
+        if (tempFanStatusLabel != null) {
+            tempFanStatusLabel.setText("FAN IDLE");
+            tempFanStatusLabel.setStyle("-fx-background-color: #7f8c8d; -fx-text-fill: white; -fx-padding: 2 6 2 6; -fx-background-radius: 3; -fx-font-size: 10px;");
+        }
+        if (tempThrottleStatusLabel != null) {
+            tempThrottleStatusLabel.setText("NOMINAL");
+            tempThrottleStatusLabel.setStyle("-fx-background-color: #2980b9; -fx-text-fill: white; -fx-padding: 2 6 2 6; -fx-background-radius: 3; -fx-font-size: 10px;");
+        }
+        if (tempHotStatusLabel != null) {
+            tempHotStatusLabel.setText("NOMINAL");
+            tempHotStatusLabel.setStyle("-fx-background-color: #27ae60; -fx-text-fill: white; -fx-padding: 2 6 2 6; -fx-background-radius: 3; -fx-font-size: 10px;");
+        }
+    }
+
     private static void buildUnsupportedConfig(RealSourceType type, SourceAvailability avail) {
         Label msg = new Label(type.getDisplayName() + " is not physically detected on this laptop hardware.\n"
                 + "Signals_Base does not generate fake sensor readings.\n"
@@ -1191,7 +1627,6 @@ public final class UI_Signal_FeedReal_Main {
             stopBtn.setDisable(false);
             sourceCombo.setDisable(true);
             publishBtn.setDisable(true);
-            exportCsvBtn.setDisable(true);
             feedbackLabel.setText("");
 
             chartSeries.setName(source.getName());
@@ -1213,7 +1648,10 @@ public final class UI_Signal_FeedReal_Main {
 
             sensorManager.start(
                     // Live Level (VU meter)
-                    level -> Platform.runLater(() -> vuMeter.setProgress(level)),
+                    level -> Platform.runLater(() -> {
+                        vuMeter.setProgress(level);
+                        updateLiveTemperatureBadges();
+                    }),
                     // Frame image thumbnail (Webcam)
                     img -> Platform.runLater(() -> webcamThumbnail.setImage(img)),
                     // Status message
@@ -1272,6 +1710,7 @@ public final class UI_Signal_FeedReal_Main {
 
         sensorManager.stop();
         stopChartRefreshTimer();
+        resetLiveTemperatureBadges();
 
         startBtn.setDisable(false);
         pauseBtn.setDisable(true);
@@ -1293,7 +1732,6 @@ public final class UI_Signal_FeedReal_Main {
 
         if (sampleCount > 0) {
             publishBtn.setDisable(false);
-            exportCsvBtn.setDisable(false);
 
             // Calculate and display statistics
             SignalStatistics stats = sensorManager.computeStatistics();
@@ -1304,7 +1742,7 @@ public final class UI_Signal_FeedReal_Main {
             updateSampleTableView();
             updatePlaybackUI(totalDur, totalDur, "■ Stopped");
 
-            footerLabel.setText("Acquisition stopped. " + sampleCount + " samples acquired. Ready to publish, step, or export.");
+            footerLabel.setText("Acquisition stopped. " + sampleCount + " samples acquired. Ready to publish or step.");
         } else {
             if (playbackStatusLabel != null) {
                 playbackStatusLabel.setText("● Stopped");
@@ -1321,8 +1759,8 @@ public final class UI_Signal_FeedReal_Main {
         chartSeries.getData().clear();
         sampleTableView.getItems().clear();
         updateStatisticsUI(SignalStatistics.EMPTY);
+        resetLiveTemperatureBadges();
         publishBtn.setDisable(true);
-        exportCsvBtn.setDisable(true);
         feedbackLabel.setText("");
         webcamThumbnail.setVisible(false);
         isSteppingOrInspecting = false;
@@ -1402,6 +1840,40 @@ public final class UI_Signal_FeedReal_Main {
                 }
                 yield new CsvReplaySignalSource(selectedCsvFile, speed, 100.0);
             }
+            case TEMPERATURE_SENSOR -> {
+                TemperatureSignalSource.SensorModel model = TemperatureSignalSource.SensorModel.SIMSENSOR_THERMAL_ZONE;
+                double ambient = 25.0;
+                try {
+                    if (tempAmbientField != null) {
+                        ambient = Double.parseDouble(tempAmbientField.getText().trim());
+                    }
+                } catch (Exception ignored) {
+                }
+                double heat = (tempHeatLoadSlider != null) ? tempHeatLoadSlider.getValue() : 15.0;
+                double rate = (tempRateCombo != null && tempRateCombo.getValue() != null) ? tempRateCombo.getValue() : 10.0;
+                TemperatureSignalSource.TemperatureUnit unit = (tempUnitCombo != null && tempUnitCombo.getValue() != null)
+                        ? tempUnitCombo.getValue()
+                        : TemperatureSignalSource.TemperatureUnit.CELSIUS;
+                double dur = parseDuration(tempDurationCombo != null ? tempDurationCombo.getValue() : "Continuous");
+
+                TemperatureSignalSource src = new TemperatureSignalSource(model, ambient, heat, rate, unit, dur);
+                try {
+                    if (tempThrottleField != null) src.setPassiveTripC(Double.parseDouble(tempThrottleField.getText().trim()));
+                } catch (Exception ignored) {}
+                try {
+                    if (tempFanField != null) src.setActiveTripC(Double.parseDouble(tempFanField.getText().trim()));
+                } catch (Exception ignored) {}
+                try {
+                    if (tempHotField != null) src.setHotTripC(Double.parseDouble(tempHotField.getText().trim()));
+                } catch (Exception ignored) {}
+                if (tempForceField != null && !tempForceField.getText().isBlank()) {
+                    try {
+                        double forced = Double.parseDouble(tempForceField.getText().trim());
+                        src.setCurrentTempC(forced);
+                    } catch (Exception ignored) {}
+                }
+                yield src;
+            }
             default -> new UnsupportedHardwareSource(type);
         };
     }
@@ -1445,6 +1917,10 @@ public final class UI_Signal_FeedReal_Main {
                     data.add(new XYChart.Data<>(t, recent[i]));
                 }
                 chartSeries.setData(data);
+
+                if (sourceCombo.getValue() == RealSourceType.TEMPERATURE_SENSOR) {
+                    updateLiveTemperatureBadges();
+                }
 
                 // Update basic live statistics
                 if (recent.length > 0) {
@@ -1668,7 +2144,7 @@ public final class UI_Signal_FeedReal_Main {
     }
 
     // =========================================================================
-    // Registry Publishing & CSV Export
+    // Registry Publishing
     // =========================================================================
 
     private static void publishSignalToRegistry() {
@@ -1679,8 +2155,11 @@ public final class UI_Signal_FeedReal_Main {
 
             SignalRegistry.add(Domain.SENSOR, Source.REAL, signal);
 
+            // Free the acquisition buffer from RAM now that it is written to HDF5
+            sensorManager.clear();
+
             feedbackLabel.setStyle("-fx-text-fill: #2ecc71; -fx-font-size: 11px;");
-            feedbackLabel.setText("✓ Successfully published '" + signal.name() + "' into SignalRegistry under SENSOR / REAL!");
+            feedbackLabel.setText("✓ Successfully published '" + signal.name() + "' directly to HDF5 (zero RAM footprint)!");
             openCompareBtn.setVisible(true);
 
             captureSequence++;
@@ -1689,27 +2168,6 @@ public final class UI_Signal_FeedReal_Main {
         } catch (Exception ex) {
             feedbackLabel.setStyle("-fx-text-fill: #e74c3c; -fx-font-size: 11px;");
             feedbackLabel.setText("Publish error: " + ex.getMessage());
-        }
-    }
-
-    private static void exportAcquiredSignalCsv() {
-        try {
-            Signal signal = sensorManager.buildSignal(nameField.getText().trim(), unitField.getText().trim());
-
-            FileChooser chooser = new FileChooser();
-            chooser.setTitle("Export Acquired Signal to CSV");
-            chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("CSV Files (*.csv)", "*.csv"));
-            chooser.setInitialFileName(signal.name().replaceAll("[^a-zA-Z0-9_-]", "_") + ".csv");
-
-            File target = chooser.showSaveDialog(window);
-            if (target != null) {
-                SignalCsvUtil.exportToCsv(target, signal);
-                feedbackLabel.setStyle("-fx-text-fill: #2ecc71; -fx-font-size: 11px;");
-                feedbackLabel.setText("✓ Exported to " + target.getName());
-            }
-        } catch (Exception ex) {
-            feedbackLabel.setStyle("-fx-text-fill: #e74c3c; -fx-font-size: 11px;");
-            feedbackLabel.setText("Export error: " + ex.getMessage());
         }
     }
 
@@ -1768,6 +2226,7 @@ public final class UI_Signal_FeedReal_Main {
             case TOUCHPAD -> "Touchpad Trace";
             case SERIAL -> "Serial Hardware";
             case TCP_IP -> "Network TCP";
+            case TEMPERATURE_SENSOR -> "Temperature";
             case CSV_REPLAY -> "Replay Log";
             default -> "Sensor";
         };

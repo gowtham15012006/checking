@@ -1,6 +1,5 @@
 package ui.editor.signalTab.real;
 
-import java.io.ByteArrayOutputStream;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import javax.sound.sampled.AudioFormat;
@@ -11,6 +10,7 @@ import javax.sound.sampled.TargetDataLine;
 
 /**
  * Real acoustic and vibration signal source utilizing host audio capture hardware.
+ * Features built-in real-time noise reduction, DC blocking, and 80Hz rumble removal.
  */
 public final class MicrophoneSignalSource implements RealSignalSource {
 
@@ -19,6 +19,9 @@ public final class MicrophoneSignalSource implements RealSignalSource {
     private final int channels;
     private final int bufferSize;
     private final double durationSec;
+    private boolean denoiseEnabled = true;
+
+    private volatile double actualSampleRate;
 
     private final AtomicBoolean running = new AtomicBoolean(false);
     private final AtomicBoolean paused = new AtomicBoolean(false);
@@ -33,9 +36,18 @@ public final class MicrophoneSignalSource implements RealSignalSource {
     public MicrophoneSignalSource(String deviceName, double targetRate, int channels, int bufferSize, double durationSec) {
         this.deviceName = (deviceName != null && !deviceName.isBlank()) ? deviceName : "Default Microphone";
         this.targetRate = targetRate > 0 ? targetRate : 16000.0;
+        this.actualSampleRate = this.targetRate;
         this.channels = (channels == 2) ? 2 : 1;
         this.bufferSize = Math.max(512, bufferSize);
         this.durationSec = durationSec;
+    }
+
+    public void setDenoiseEnabled(boolean enabled) {
+        this.denoiseEnabled = enabled;
+    }
+
+    public boolean isDenoiseEnabled() {
+        return denoiseEnabled;
     }
 
     @Override
@@ -55,7 +67,7 @@ public final class MicrophoneSignalSource implements RealSignalSource {
 
     @Override
     public double getSampleRate() {
-        return targetRate;
+        return actualSampleRate > 0 ? actualSampleRate : targetRate;
     }
 
     @Override
@@ -87,18 +99,20 @@ public final class MicrophoneSignalSource implements RealSignalSource {
                     return;
                 }
 
+                actualSampleRate = format.getSampleRate();
                 line = openTargetLine(deviceName, format);
                 activeLine = line;
                 line.open(format, bufferSize * 2);
                 line.start();
 
                 if (statusListener != null) {
-                    statusListener.onStatus("Recording from " + deviceName + " @ " + (int) format.getSampleRate() + " Hz...");
+                    statusListener.onStatus("Recording from " + deviceName + " @ " + (int) actualSampleRate + " Hz...");
                 }
 
+                AudioDenoiseFilter denoiser = new AudioDenoiseFilter();
                 byte[] rawBuffer = new byte[bufferSize];
                 long sampleIndex = 0;
-                long maxSamplesToRead = (durationSec > 0) ? (long) (format.getSampleRate() * durationSec) : Long.MAX_VALUE;
+                long maxSamplesToRead = (durationSec > 0) ? (long) (actualSampleRate * durationSec) : Long.MAX_VALUE;
 
                 while (running.get() && sampleIndex < maxSamplesToRead) {
                     int bytesRead = line.read(rawBuffer, 0, rawBuffer.length);
@@ -119,16 +133,21 @@ public final class MicrophoneSignalSource implements RealSignalSource {
 
                     for (int i = 0; i < samplesInChunk && sampleIndex < maxSamplesToRead; i++) {
                         int byteIdx = i * bytesPerSample;
-                        short pcmLeft = (short) ((rawBuffer[byteIdx + 1] << 8) | (rawBuffer[byteIdx] & 0xFF));
+                        short pcmLeft = (short) (((rawBuffer[byteIdx + 1] & 0xFF) << 8) | (rawBuffer[byteIdx] & 0xFF));
                         double valMv = (pcmLeft / 32768.0) * 1000.0;
 
                         if (channels == 2) {
-                            short pcmRight = (short) ((rawBuffer[byteIdx + 3] << 8) | (rawBuffer[byteIdx] & 0xFF));
+                            short pcmRight = (short) (((rawBuffer[byteIdx + 3] & 0xFF) << 8) | (rawBuffer[byteIdx + 2] & 0xFF));
                             double valRightMv = (pcmRight / 32768.0) * 1000.0;
-                            valMv = (valMv + valRightMv) * 0.5; // Average channels
+                            valMv = (valMv + valRightMv) * 0.5;
                         }
 
-                        double t = sampleIndex / format.getSampleRate();
+                        // Apply real-time speech noise reduction and DC blocker
+                        if (denoiseEnabled) {
+                            valMv = denoiser.processSample(valMv, actualSampleRate);
+                        }
+
+                        double t = sampleIndex / actualSampleRate;
                         sampleListener.onSample(t, valMv);
                         sampleIndex++;
                     }
@@ -231,7 +250,7 @@ public final class MicrophoneSignalSource implements RealSignalSource {
         long sumSq = 0;
         int count = 0;
         for (int i = 0; i < bytesRead - 1; i += 2) {
-            short s = (short) ((buffer[i + 1] << 8) | (buffer[i] & 0xFF));
+            short s = (short) (((buffer[i + 1] & 0xFF) << 8) | (buffer[i] & 0xFF));
             sumSq += (long) s * s;
             count++;
         }

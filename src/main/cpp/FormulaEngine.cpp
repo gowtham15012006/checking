@@ -1,4 +1,8 @@
+#if __has_include("../include/FormulaEngine.hpp")
+#include "../include/FormulaEngine.hpp"
+#else
 #include "FormulaEngine.hpp"
+#endif
 #include <cmath>
 #include <cctype>
 #include <stdexcept>

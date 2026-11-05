@@ -12,3 +12,4 @@ dependency-reduced-pom.xml
 *.iml
 .flattened-pom.xml
 *.log
+src/cpp/

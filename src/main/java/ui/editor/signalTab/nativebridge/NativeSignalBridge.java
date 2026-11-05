@@ -167,10 +167,63 @@ public final class NativeSignalBridge {
     }
 
     // =========================================================================
+    // Native HDF5 C++ Methods
+    // =========================================================================
+
+    public static boolean openHdf5File(String filePath) {
+        if (!available || filePath == null || filePath.isBlank()) {
+            return false;
+        }
+        try {
+            return nativeOpenHdf5File(filePath);
+        } catch (UnsatisfiedLinkError e) {
+            return false;
+        }
+    }
+
+    public static boolean registerHdf5Stream(String path, String name, String type, String device, String unit, double sampleRate) {
+        if (!available || path == null) {
+            return false;
+        }
+        try {
+            return nativeRegisterHdf5Stream(path, name != null ? name : "", type != null ? type : "", device != null ? device : "", unit != null ? unit : "", sampleRate);
+        } catch (UnsatisfiedLinkError e) {
+            return false;
+        }
+    }
+
+    public static boolean appendHdf5Chunk(String path, double[] samples) {
+        if (!available || path == null || samples == null || samples.length == 0) {
+            return false;
+        }
+        try {
+            return nativeAppendHdf5Chunk(path, samples);
+        } catch (UnsatisfiedLinkError e) {
+            return false;
+        }
+    }
+
+    public static void closeHdf5File() {
+        if (!available) return;
+        try {
+            nativeCloseHdf5File();
+        } catch (UnsatisfiedLinkError ignored) {
+        }
+    }
+
+    // =========================================================================
     // Native JNI Declarations
     // =========================================================================
 
     private static native boolean nativeIsAvailable();
+
+    private static native boolean nativeOpenHdf5File(String filePath);
+
+    private static native boolean nativeRegisterHdf5Stream(String path, String name, String type, String device, String unit, double sampleRate);
+
+    private static native boolean nativeAppendHdf5Chunk(String path, double[] samples);
+
+    private static native void nativeCloseHdf5File();
 
     private static native double[] nativeGenerateSignal(
             int signalType,
@@ -230,5 +283,34 @@ public final class NativeSignalBridge {
     private static native double[] nativeCalculateStatistics(
             double[] samples,
             double sampleRate
+    );
+
+    // =========================================================================
+    // SimSensor Thermal Model Methods
+    // =========================================================================
+
+    public static double stepSimSensor(double currentTemp, double ambientTemp, double heatWatts, double rth, double cth, double dt, boolean fanActive, boolean throttled) {
+        // Active cooling fan forced-convection thermal dissipation model:
+        // 1. Passive throttling cuts effective heat generation to 70% under throttling trip
+        double effHeat = throttled ? (heatWatts * 0.70) : heatWatts;
+        // 2. Active cooling fan provides forced convection, dropping thermal resistance by 80% (0.20 * rth)
+        double effRth = fanActive ? (rth * 0.20) : rth;
+        // 3. Forced airflow convective heat removal (15.0W when fan is active)
+        double fanAirflowWatts = fanActive ? 15.0 : 0.0;
+        double dissipation = ((currentTemp - ambientTemp) / (effRth > 0.001 ? effRth : 0.001)) + fanAirflowWatts;
+        double net = effHeat - dissipation;
+        double delta = (net / (cth > 0.001 ? cth : 1.0)) * dt;
+        return currentTemp + delta;
+    }
+
+    private static native double nativeSimSensorStep(
+            double currentTemp,
+            double ambientTemp,
+            double heatWatts,
+            double rth,
+            double cth,
+            double dt,
+            boolean fanActive,
+            boolean throttled
     );
 }

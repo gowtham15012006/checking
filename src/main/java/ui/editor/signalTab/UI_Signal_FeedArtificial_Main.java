@@ -26,9 +26,12 @@ import javafx.scene.control.ButtonType;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
+import javafx.scene.control.ContextMenu;
+import javafx.scene.control.MenuItem;
 import javafx.scene.control.ProgressBar;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.Separator;
+import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.control.Slider;
 import javafx.scene.control.SplitPane;
 import javafx.scene.control.TableColumn;
@@ -37,6 +40,7 @@ import javafx.scene.control.TextField;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
 import javafx.scene.control.Tooltip;
+import javafx.scene.input.KeyCode;
 import javafx.scene.image.Image;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.GridPane;
@@ -1023,11 +1027,7 @@ public final class UI_Signal_FeedArtificial_Main {
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
 
-        Button exportTableBtn = new Button("Export CSV");
-        exportTableBtn.setStyle("-fx-background-color: #2f353d; -fx-text-fill: #dfe4e9; -fx-border-color: #4a535d; -fx-border-radius: 3; -fx-cursor: hand; -fx-font-size: 11px;");
-        exportTableBtn.setOnAction(e -> exportActiveSignalToCsv());
-
-        HBox headerRow = new HBox(8, title, spacer, graphToggleRef, tableToggleRef, exportTableBtn);
+        HBox headerRow = new HBox(8, title, spacer, graphToggleRef, tableToggleRef);
         headerRow.setAlignment(Pos.CENTER_LEFT);
 
         // Preview Host (Holds Chart or Table)
@@ -1218,6 +1218,42 @@ public final class UI_Signal_FeedArtificial_Main {
         signalsTableView.getColumns().addAll(idCol, nameCol, typeCol, srcCol, samplesCol, rateCol, durCol, timeCol);
         signalsTableView.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
 
+        signalsTableView.setOnKeyPressed(event -> {
+            if (event.getCode() == KeyCode.DELETE || event.getCode() == KeyCode.BACK_SPACE) {
+                Signal sel = signalsTableView.getSelectionModel().getSelectedItem();
+                if (sel != null) {
+                    deleteSignalWithConfirmation(sel);
+                    event.consume();
+                }
+            }
+        });
+
+        ContextMenu contextMenu = new ContextMenu();
+        MenuItem previewItem = new MenuItem("Preview Signal");
+        previewItem.setOnAction(e -> {
+            Signal sel = signalsTableView.getSelectionModel().getSelectedItem();
+            if (sel != null) {
+                previewSignal(sel);
+            }
+        });
+        MenuItem regenItem = new MenuItem("Regenerate Signal");
+        regenItem.setOnAction(e -> {
+            Signal sel = signalsTableView.getSelectionModel().getSelectedItem();
+            if (sel != null) {
+                loadSignalIntoForm(sel);
+            }
+        });
+        MenuItem deleteItem = new MenuItem("Delete Signal");
+        deleteItem.setStyle("-fx-text-fill: #e74c3c; -fx-font-weight: bold;");
+        deleteItem.setOnAction(e -> {
+            Signal sel = signalsTableView.getSelectionModel().getSelectedItem();
+            if (sel != null) {
+                deleteSignalWithConfirmation(sel);
+            }
+        });
+        contextMenu.getItems().addAll(previewItem, regenItem, new SeparatorMenuItem(), deleteItem);
+        signalsTableView.setContextMenu(contextMenu);
+
         // Actions toolbar
         Button prevSignalBtn = new Button("◀ Prev");
         prevSignalBtn.setStyle("-fx-background-color: #2f353d; -fx-text-fill: #dfe4e9; -fx-border-color: #4a535d; -fx-border-radius: 3; -fx-cursor: hand; -fx-font-size: 11px; -fx-padding: 5 10 5 10;");
@@ -1253,17 +1289,6 @@ public final class UI_Signal_FeedArtificial_Main {
             }
         });
 
-        Button exportSelectedBtn = new Button("Export CSV");
-        exportSelectedBtn.setStyle("-fx-background-color: #2f353d; -fx-text-fill: #dfe4e9; -fx-border-color: #4a535d; -fx-border-radius: 3; -fx-cursor: hand; -fx-font-size: 11px; -fx-padding: 5 10 5 10;");
-        exportSelectedBtn.setTooltip(new Tooltip("Export selected signal to CSV"));
-        exportSelectedBtn.setMinWidth(Region.USE_PREF_SIZE);
-        exportSelectedBtn.setOnAction(e -> {
-            Signal sel = signalsTableView.getSelectionModel().getSelectedItem();
-            if (sel != null) {
-                exportSignalFile(sel);
-            }
-        });
-
         Button deleteSelectedBtn = new Button("Delete");
         deleteSelectedBtn.setStyle("-fx-background-color: rgba(231, 76, 60, 0.2); -fx-text-fill: #e74c3c; -fx-border-color: #e74c3c; -fx-border-radius: 3; -fx-cursor: hand; -fx-font-size: 11px; -fx-padding: 5 10 5 10;");
         deleteSelectedBtn.setTooltip(new Tooltip("Delete selected signal from project"));
@@ -1284,7 +1309,7 @@ public final class UI_Signal_FeedArtificial_Main {
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
 
-        HBox bar = new HBox(6, prevSignalBtn, nextSignalBtn, previewSelectedBtn, regenBtn, exportSelectedBtn, deleteSelectedBtn, spacer, compareBtn);
+        HBox bar = new HBox(6, prevSignalBtn, nextSignalBtn, previewSelectedBtn, regenBtn, deleteSelectedBtn, spacer, compareBtn);
         bar.setAlignment(Pos.CENTER_LEFT);
         bar.setPadding(new Insets(6, 2, 2, 2));
 
@@ -2198,44 +2223,17 @@ public final class UI_Signal_FeedArtificial_Main {
         if (res.isPresent() && res.get() == ButtonType.OK) {
             SignalRegistry.remove(Domain.SENSOR, Source.ARTIFICIAL, signal);
             refreshSignalsTable();
+            if (!generatedSignalsList.isEmpty()) {
+                Signal nextSel = generatedSignalsList.get(Math.max(0, generatedSignalsList.size() - 1));
+                signalsTableView.getSelectionModel().select(nextSel);
+                previewSignal(nextSel);
+                loadSignalIntoForm(nextSel);
+            }
             if (activeIde != null) {
                 TerminalManager.println(activeIde, "[Feed Artificial] Removed signal: '" + signal.name() + "' (" + signal.id() + ")");
             }
             showStatusSuccess("Deleted signal '" + signal.name() + "'.");
             footerLabel.setText("Deleted signal '" + signal.name() + "' from registry.");
-        }
-    }
-
-    private static void exportActiveSignalToCsv() {
-        if (lastGeneratedSignal != null) {
-            exportSignalFile(lastGeneratedSignal);
-        } else if (lastResult != null) {
-            exportSignalFile(lastResult.toSignal());
-        } else {
-            showStatusError("No signal available to export. Click Preview or Generate first.");
-        }
-    }
-
-    private static void exportSignalFile(Signal signal) {
-        FileChooser chooser = new FileChooser();
-        chooser.setTitle("Export Signal to CSV");
-        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("CSV Files (*.csv)", "*.csv"));
-        chooser.setInitialFileName(signal.name().replaceAll("[^a-zA-Z0-9_-]", "_") + ".csv");
-
-        File file = chooser.showSaveDialog(window);
-        if (file != null) {
-            try {
-                SignalCsvUtil.exportToCsv(file, signal);
-                showStatusSuccess("✓ Exported signal to: " + file.getName());
-                footerLabel.setText("Exported signal to: " + file.getAbsolutePath());
-                if (activeIde != null) {
-                    TerminalManager.println(activeIde, "[Feed Artificial] Exported signal '" + signal.name() + "' to " + file.getAbsolutePath());
-                }
-            } catch (Exception ex) {
-                Alert errAlert = new Alert(AlertType.ERROR, "Failed to export CSV: " + ex.getMessage(), ButtonType.OK);
-                if (window != null) errAlert.initOwner(window);
-                errAlert.showAndWait();
-            }
         }
     }
 

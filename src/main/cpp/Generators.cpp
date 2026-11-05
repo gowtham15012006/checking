@@ -1,4 +1,8 @@
+#if __has_include("../include/Generators.hpp")
+#include "../include/Generators.hpp"
+#else
 #include "Generators.hpp"
+#endif
 #include <cmath>
 #include <random>
 #include <algorithm>
