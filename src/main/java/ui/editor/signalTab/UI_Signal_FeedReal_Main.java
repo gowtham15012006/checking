@@ -1224,11 +1224,6 @@ public final class UI_Signal_FeedReal_Main {
     }
 
     private static void buildTemperatureConfig(SourceAvailability avail) {
-        Label modelLbl = new Label("Sensor Architecture / Driver:");
-        modelLbl.getStyleClass().add("signal-compare-controls-label");
-        Label modelBadge = new Label("SimSensor (Windows Thermal Zone Model)");
-        modelBadge.setStyle("-fx-font-size: 11px; -fx-font-weight: bold; -fx-text-fill: #5cb3f0; -fx-padding: 3 8 3 8; -fx-background-color: rgba(92,179,240,0.12); -fx-background-radius: 4; -fx-border-color: #3e5062; -fx-border-radius: 4;");
-
         // --- SimSensor (ACPI Thermal Zone) Container ---
         simSensorBox = new VBox(6);
 
@@ -1491,7 +1486,6 @@ public final class UI_Signal_FeedReal_Main {
         tempDurationCombo.setMaxWidth(Double.MAX_VALUE);
 
         dynamicConfigContainer.getChildren().addAll(
-                modelLbl, modelBadge,
                 simSensorBox,
                 rateUnitRow,
                 durLbl, tempDurationCombo
