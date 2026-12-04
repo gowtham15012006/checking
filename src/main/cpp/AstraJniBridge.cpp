@@ -4,17 +4,35 @@
 #include "../include/Generators.hpp"
 #include "../include/FormulaEngine.hpp"
 #include "../include/DspStatistics.hpp"
+#include "../include/AdcDacEngine.hpp"
 #else
 #include "AstraEngine.h"
 #include "Generators.hpp"
 #include "FormulaEngine.hpp"
 #include "DspStatistics.hpp"
+#include "AdcDacEngine.hpp"
 #endif
 #include <string>
 #include <vector>
 #include <memory>
 #include <cmath>
 #include <exception>
+#include <unordered_map>
+#include <mutex>
+#include <atomic>
+
+namespace {
+    std::mutex gRingMutex;
+    std::unordered_map<jlong, std::shared_ptr<Astra::CircularSignalBuffer>> gRingBuffers;
+    std::atomic<jlong> gNextRingHandle{1};
+
+    std::shared_ptr<Astra::CircularSignalBuffer> findRingBuffer(jlong handle) {
+        if (handle <= 0) return nullptr;
+        std::lock_guard<std::mutex> lock(gRingMutex);
+        auto it = gRingBuffers.find(handle);
+        return (it != gRingBuffers.end()) ? it->second : nullptr;
+    }
+}
 
 // Exported C-linkage JNI native method entry points conforming to Java Native Interface spec
 extern "C" {
@@ -279,6 +297,206 @@ ASTRA_EXPORT jdouble JNICALL Java_ui_editor_signalTab_nativebridge_NativeSignalB
     double net = effHeat - dissipation;
     double delta = (net / (cth > 0.001 ? cth : 1.0)) * dt;
     return currentTemp + delta;
+}
+
+// ============================================================================
+// Phase 1: A2D (ADC) / D2A (DAC) & Compact float32/uint32 Ring Buffer JNI
+// ============================================================================
+
+ASTRA_EXPORT jint JNICALL Java_ui_editor_signalTab_nativebridge_NativeSignalBridge_nativeVoltageToCode(
+    JNIEnv* /*env*/, jclass /*clazz*/,
+    jfloat voltage, jfloat vMin, jfloat vMax, jint bitDepth
+) {
+    uint32_t code = Astra::AdcDacEngine::voltageToCode(voltage, vMin, vMax, bitDepth);
+    return static_cast<jint>(code);
+}
+
+ASTRA_EXPORT jfloat JNICALL Java_ui_editor_signalTab_nativebridge_NativeSignalBridge_nativeCodeToVoltage(
+    JNIEnv* /*env*/, jclass /*clazz*/,
+    jint code, jfloat vMin, jfloat vMax, jint bitDepth
+) {
+    return Astra::AdcDacEngine::codeToVoltage(static_cast<uint32_t>(code), vMin, vMax, bitDepth);
+}
+
+ASTRA_EXPORT jintArray JNICALL Java_ui_editor_signalTab_nativebridge_NativeSignalBridge_nativeConvertVoltagesToCodes(
+    JNIEnv* env, jclass /*clazz*/,
+    jfloatArray voltagesArray, jfloat vMin, jfloat vMax, jint bitDepth
+) {
+    if (env == nullptr || voltagesArray == nullptr) {
+        return env != nullptr ? env->NewIntArray(0) : nullptr;
+    }
+    jsize len = env->GetArrayLength(voltagesArray);
+    if (len <= 0) return env->NewIntArray(0);
+
+    jfloat* inElems = env->GetFloatArrayElements(voltagesArray, nullptr);
+    if (inElems == nullptr) return env->NewIntArray(0);
+
+    std::vector<uint32_t> codes(static_cast<size_t>(len), 0U);
+    Astra::AdcDacEngine::convertVoltageArrayToCodes(inElems, codes.data(), len, vMin, vMax, bitDepth);
+    env->ReleaseFloatArrayElements(voltagesArray, inElems, JNI_ABORT);
+
+    jintArray outArr = env->NewIntArray(len);
+    if (outArr != nullptr) {
+        env->SetIntArrayRegion(outArr, 0, len, reinterpret_cast<const jint*>(codes.data()));
+    }
+    return outArr;
+}
+
+ASTRA_EXPORT jfloatArray JNICALL Java_ui_editor_signalTab_nativebridge_NativeSignalBridge_nativeConvertCodesToVoltages(
+    JNIEnv* env, jclass /*clazz*/,
+    jintArray codesArray, jfloat vMin, jfloat vMax, jint bitDepth
+) {
+    if (env == nullptr || codesArray == nullptr) {
+        return env != nullptr ? env->NewFloatArray(0) : nullptr;
+    }
+    jsize len = env->GetArrayLength(codesArray);
+    if (len <= 0) return env->NewFloatArray(0);
+
+    jint* inElems = env->GetIntArrayElements(codesArray, nullptr);
+    if (inElems == nullptr) return env->NewFloatArray(0);
+
+    std::vector<float> voltages(static_cast<size_t>(len), 0.0f);
+    Astra::AdcDacEngine::convertCodeArrayToVoltages(
+        reinterpret_cast<const uint32_t*>(inElems), voltages.data(), len, vMin, vMax, bitDepth);
+    env->ReleaseIntArrayElements(codesArray, inElems, JNI_ABORT);
+
+    jfloatArray outArr = env->NewFloatArray(len);
+    if (outArr != nullptr) {
+        env->SetFloatArrayRegion(outArr, 0, len, voltages.data());
+    }
+    return outArr;
+}
+
+ASTRA_EXPORT jfloatArray JNICALL Java_ui_editor_signalTab_nativebridge_NativeSignalBridge_nativeQuantizeVoltages(
+    JNIEnv* env, jclass /*clazz*/,
+    jfloatArray voltagesArray, jfloat vMin, jfloat vMax, jint bitDepth
+) {
+    if (env == nullptr || voltagesArray == nullptr) {
+        return env != nullptr ? env->NewFloatArray(0) : nullptr;
+    }
+    jsize len = env->GetArrayLength(voltagesArray);
+    if (len <= 0) return env->NewFloatArray(0);
+
+    jfloat* inElems = env->GetFloatArrayElements(voltagesArray, nullptr);
+    if (inElems == nullptr) return env->NewFloatArray(0);
+
+    std::vector<float> quantized(static_cast<size_t>(len), 0.0f);
+    Astra::AdcDacEngine::quantizeVoltageArray(inElems, quantized.data(), len, vMin, vMax, bitDepth);
+    env->ReleaseFloatArrayElements(voltagesArray, inElems, JNI_ABORT);
+
+    jfloatArray outArr = env->NewFloatArray(len);
+    if (outArr != nullptr) {
+        env->SetFloatArrayRegion(outArr, 0, len, quantized.data());
+    }
+    return outArr;
+}
+
+ASTRA_EXPORT jlong JNICALL Java_ui_editor_signalTab_nativebridge_NativeSignalBridge_nativeCreateRingBuffer(
+    JNIEnv* /*env*/, jclass /*clazz*/, jint capacity
+) {
+    size_t cap = (capacity > 0) ? static_cast<size_t>(capacity) : 1024;
+    auto buf = std::make_shared<Astra::CircularSignalBuffer>(cap);
+    jlong handle = gNextRingHandle.fetch_add(1);
+    std::lock_guard<std::mutex> lock(gRingMutex);
+    gRingBuffers[handle] = std::move(buf);
+    return handle;
+}
+
+ASTRA_EXPORT void JNICALL Java_ui_editor_signalTab_nativebridge_NativeSignalBridge_nativeDestroyRingBuffer(
+    JNIEnv* /*env*/, jclass /*clazz*/, jlong handle
+) {
+    if (handle <= 0) return;
+    std::lock_guard<std::mutex> lock(gRingMutex);
+    gRingBuffers.erase(handle);
+}
+
+ASTRA_EXPORT void JNICALL Java_ui_editor_signalTab_nativebridge_NativeSignalBridge_nativeRingPushSample(
+    JNIEnv* /*env*/, jclass /*clazz*/, jlong handle, jfloat voltage, jint code
+) {
+    auto buf = findRingBuffer(handle);
+    if (buf) {
+        buf->pushSample(voltage, static_cast<uint32_t>(code));
+    }
+}
+
+ASTRA_EXPORT void JNICALL Java_ui_editor_signalTab_nativebridge_NativeSignalBridge_nativeRingPushBatch(
+    JNIEnv* env, jclass /*clazz*/, jlong handle, jfloatArray voltagesArray, jintArray codesArray
+) {
+    auto buf = findRingBuffer(handle);
+    if (!buf || env == nullptr) return;
+
+    jsize vLen = (voltagesArray != nullptr) ? env->GetArrayLength(voltagesArray) : 0;
+    jsize cLen = (codesArray != nullptr) ? env->GetArrayLength(codesArray) : 0;
+    jsize count = (vLen > 0 && cLen > 0) ? std::min(vLen, cLen) : std::max(vLen, cLen);
+    if (count <= 0) return;
+
+    jfloat* vPtr = (voltagesArray != nullptr && vLen > 0) ? env->GetFloatArrayElements(voltagesArray, nullptr) : nullptr;
+    jint* cPtr = (codesArray != nullptr && cLen > 0) ? env->GetIntArrayElements(codesArray, nullptr) : nullptr;
+
+    buf->pushBatch(vPtr, reinterpret_cast<const uint32_t*>(cPtr), count);
+
+    if (vPtr) env->ReleaseFloatArrayElements(voltagesArray, vPtr, JNI_ABORT);
+    if (cPtr) env->ReleaseIntArrayElements(codesArray, cPtr, JNI_ABORT);
+}
+
+ASTRA_EXPORT jfloatArray JNICALL Java_ui_editor_signalTab_nativebridge_NativeSignalBridge_nativeRingSnapshotVoltages(
+    JNIEnv* env, jclass /*clazz*/, jlong handle, jint maxCount
+) {
+    if (env == nullptr) return nullptr;
+    auto buf = findRingBuffer(handle);
+    if (!buf || maxCount <= 0) return env->NewFloatArray(0);
+
+    std::vector<float> tmp(static_cast<size_t>(maxCount));
+    int copied = buf->snapshotVoltages(tmp.data(), maxCount);
+    jfloatArray outArr = env->NewFloatArray(copied);
+    if (outArr != nullptr && copied > 0) {
+        env->SetFloatArrayRegion(outArr, 0, copied, tmp.data());
+    }
+    return outArr;
+}
+
+ASTRA_EXPORT jintArray JNICALL Java_ui_editor_signalTab_nativebridge_NativeSignalBridge_nativeRingSnapshotCodes(
+    JNIEnv* env, jclass /*clazz*/, jlong handle, jint maxCount
+) {
+    if (env == nullptr) return nullptr;
+    auto buf = findRingBuffer(handle);
+    if (!buf || maxCount <= 0) return env->NewIntArray(0);
+
+    std::vector<uint32_t> tmp(static_cast<size_t>(maxCount));
+    int copied = buf->snapshotCodes(tmp.data(), maxCount);
+    jintArray outArr = env->NewIntArray(copied);
+    if (outArr != nullptr && copied > 0) {
+        env->SetIntArrayRegion(outArr, 0, copied, reinterpret_cast<const jint*>(tmp.data()));
+    }
+    return outArr;
+}
+
+ASTRA_EXPORT jlongArray JNICALL Java_ui_editor_signalTab_nativebridge_NativeSignalBridge_nativeRingGetInfo(
+    JNIEnv* env, jclass /*clazz*/, jlong handle
+) {
+    if (env == nullptr) return nullptr;
+    jlong info[4] = {0, 0, 0, 0};
+    auto buf = findRingBuffer(handle);
+    if (buf) {
+        info[0] = static_cast<jlong>(buf->size());
+        info[1] = static_cast<jlong>(buf->capacity());
+        info[2] = static_cast<jlong>(buf->totalWritten());
+        info[3] = static_cast<jlong>(buf->memoryBytes());
+    }
+    jlongArray outArr = env->NewLongArray(4);
+    if (outArr != nullptr) {
+        env->SetLongArrayRegion(outArr, 0, 4, info);
+    }
+    return outArr;
+}
+
+ASTRA_EXPORT void JNICALL Java_ui_editor_signalTab_nativebridge_NativeSignalBridge_nativeRingClear(
+    JNIEnv* /*env*/, jclass /*clazz*/, jlong handle
+) {
+    auto buf = findRingBuffer(handle);
+    if (buf) {
+        buf->clear();
+    }
 }
 
 } // extern "C"

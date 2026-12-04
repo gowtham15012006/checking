@@ -59,6 +59,7 @@ if defined CLANG_BIN (
         "%CPP_SRC_DIR%\Generators.cpp" ^
         "%CPP_SRC_DIR%\FormulaEngine.cpp" ^
         "%CPP_SRC_DIR%\DspStatistics.cpp" ^
+        "%CPP_SRC_DIR%\AdcDacEngine.cpp" ^
         "%CPP_SRC_DIR%\AstraJniBridge.cpp" ^
         -o "%OUT_DLL%"
     if !ERRORLEVEL! EQU 0 (
@@ -93,6 +94,7 @@ cl.exe /nologo /O2 /EHsc /std:c++17 /LD ^
     "%CPP_SRC_DIR%\Generators.cpp" ^
     "%CPP_SRC_DIR%\FormulaEngine.cpp" ^
     "%CPP_SRC_DIR%\DspStatistics.cpp" ^
+    "%CPP_SRC_DIR%\AdcDacEngine.cpp" ^
     "%CPP_SRC_DIR%\AstraJniBridge.cpp" ^
     /Fe"%OUT_DLL%" ^
     /Fo"%PROJECT_DIR%target\\"
