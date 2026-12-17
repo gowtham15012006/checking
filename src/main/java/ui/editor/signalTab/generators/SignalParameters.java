@@ -74,6 +74,15 @@ public class SignalParameters {
     private int csvTimeColumn = 0;
     private int csvValueColumn = 1;
 
+    // A2D (Analog-to-Digital Converter) Stage
+    private boolean a2dEnabled = false;
+    private int a2dBitDepth = 8;
+    private float a2dVMin = 0.0f;
+    private float a2dVMax = 5.0f;
+    private boolean a2dOutputDigitalCodes = false;
+    private boolean a2dUseSliderValue = false;
+    private float a2dSliderVoltage = 2.5f;
+
     public SignalParameters() {
     }
 
@@ -429,6 +438,62 @@ public class SignalParameters {
         return getCsvOption() != CsvOption.NONE;
     }
 
+    public boolean isA2dEnabled() {
+        return a2dEnabled;
+    }
+
+    public void setA2dEnabled(boolean a2dEnabled) {
+        this.a2dEnabled = a2dEnabled;
+    }
+
+    public int getA2dBitDepth() {
+        return a2dBitDepth;
+    }
+
+    public void setA2dBitDepth(int a2dBitDepth) {
+        this.a2dBitDepth = Math.max(1, Math.min(32, a2dBitDepth));
+    }
+
+    public float getA2dVMin() {
+        return a2dVMin;
+    }
+
+    public void setA2dVMin(float a2dVMin) {
+        this.a2dVMin = a2dVMin;
+    }
+
+    public float getA2dVMax() {
+        return a2dVMax;
+    }
+
+    public void setA2dVMax(float a2dVMax) {
+        this.a2dVMax = a2dVMax;
+    }
+
+    public boolean isA2dOutputDigitalCodes() {
+        return a2dOutputDigitalCodes;
+    }
+
+    public void setA2dOutputDigitalCodes(boolean a2dOutputDigitalCodes) {
+        this.a2dOutputDigitalCodes = a2dOutputDigitalCodes;
+    }
+
+    public boolean isA2dUseSliderValue() {
+        return a2dUseSliderValue;
+    }
+
+    public void setA2dUseSliderValue(boolean a2dUseSliderValue) {
+        this.a2dUseSliderValue = a2dUseSliderValue;
+    }
+
+    public float getA2dSliderVoltage() {
+        return a2dSliderVoltage;
+    }
+
+    public void setA2dSliderVoltage(float a2dSliderVoltage) {
+        this.a2dSliderVoltage = a2dSliderVoltage;
+    }
+
     /**
      * Validates configuration parameters based on the current signal type.
      *
@@ -483,6 +548,10 @@ public class SignalParameters {
             } else if (!csvFile.exists() || !csvFile.isFile() || !csvFile.canRead()) {
                 errors.add("CSV file does not exist or is not readable: " + csvFile.getAbsolutePath());
             }
+        }
+
+        if (a2dEnabled && a2dVMax <= a2dVMin) {
+            errors.add("A2D voltage range invalid: Vmax (" + a2dVMax + " V) must be greater than Vmin (" + a2dVMin + " V).");
         }
 
         switch (signalType) {

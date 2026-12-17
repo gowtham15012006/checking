@@ -31,35 +31,22 @@ public final class Hdf5BinaryWriter {
     static {
         System.setProperty("HDF5_USE_FILE_LOCKING", "FALSE");
         try {
-            // Load native HDF5 libraries if available
-            try {
-                System.loadLibrary("hdf5_java");
-            } catch (Throwable t) {
-                File jarDir = null;
-                try {
-                    jarDir = new File(Hdf5BinaryWriter.class.getProtectionDomain().getCodeSource().getLocation().toURI()).getParentFile();
-                } catch (Throwable ignored) {}
-
-                File[] dllCandidates = new File[]{
-                    new File("hdf5_java.dll"),
-                    (jarDir != null) ? new File(jarDir, "hdf5_java.dll") : null,
-                    new File("build", "hdf5_java.dll"),
-                    new File("Signals_Base/hdf5_java.dll"),
-                    new File("../Signals_Base/hdf5_java.dll")
-                };
-                for (File cand : dllCandidates) {
-                    if (cand != null && cand.exists()) {
-                        System.load(cand.getAbsolutePath());
-                        break;
-                    }
-                }
+            boolean loaded = ui.editor.signalTab.nativebridge.ProjectPathResolver.loadNativeLibrary(
+                    Hdf5BinaryWriter.class,
+                    "hdf5_java",
+                    "hdf5_java.dll",
+                    new String[]{"hdf5.dll", "hdf5_cpp.dll", "hdf5_hl.dll", "hdf5_hl_cpp.dll", "hdf5_tools.dll"},
+                    "/native/win64"
+            );
+            if (!loaded) {
+                LOGGER.warning("hdf5_java.dll was not located dynamically; probing H5 directly.");
             }
             // Probe HDF5 library
             int maj = H5.H5get_libversion(new int[3]);
             hdf5Available = true;
             LOGGER.info("HDF5 Native Java Library initialized successfully.");
         } catch (Throwable t) {
-            LOGGER.log(Level.WARNING, "HDF5 native library could not be loaded: " + t.getMessage());
+            LOGGER.log(Level.WARNING, "HDF5 native library could not be loaded (ensure VC++ runtime or libs/ DLLs are available): " + t.getMessage());
             hdf5Available = false;
         }
     }

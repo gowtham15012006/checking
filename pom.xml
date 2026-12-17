@@ -28,6 +28,10 @@
 
     <repositories>
         <repository>
+            <id>libs-maven-repo</id>
+            <url>file://${project.basedir}/libs/maven-repo</url>
+        </repository>
+        <repository>
             <id>local-build-repo</id>
             <url>file://${project.basedir}/build/local-maven-repo</url>
         </repository>

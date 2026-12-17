@@ -23,7 +23,7 @@ public final class AudioDenoiseFilter {
 
     // Noise Gate state
     private double envelope = 0.0;
-    private static final double GATE_THRESHOLD = 8.0; // mV threshold for background noise floor
+    private static final double GATE_THRESHOLD = 1.5; // Gentle mV threshold so quiet laptop mics are preserved
     private static final double ATTACK_COEFF = 0.4;
     private static final double RELEASE_COEFF = 0.02;
 

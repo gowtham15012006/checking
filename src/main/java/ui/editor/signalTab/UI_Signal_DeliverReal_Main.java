@@ -863,7 +863,10 @@ public final class UI_Signal_DeliverReal_Main {
             } else if (type == RealActuatorType.SPEAKER_PLAYBACK) {
                 Signal sig = sourceSignalCombo.getValue();
                 if (sig == null && !availableSignalsList.isEmpty()) {
-                    sig = availableSignalsList.get(0);
+                    sig = availableSignalsList.stream()
+                            .filter(s -> !s.isSample())
+                            .reduce((first, second) -> second)
+                            .orElse(availableSignalsList.get(0));
                     sourceSignalCombo.setValue(sig);
                 }
                 if (sig == null) {

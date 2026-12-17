@@ -68,6 +68,8 @@ import ui.editor.signalTab.generators.NoiseOption;
 import ui.editor.signalTab.generators.WaveOption;
 import ui.editor.signalTab.generators.SignalParameters;
 import ui.editor.signalTab.generators.SignalType;
+import ui.editor.signalTab.nativebridge.AdcDacSliderPane;
+import ui.editor.signalTab.nativebridge.NativeSignalBridge;
 import ui.managers.TerminalManager;
 
 /**
@@ -204,6 +206,13 @@ public final class UI_Signal_FeedArtificial_Main {
     // CSV Controls
     private static Label csvPathLabel;
     private static Label csvStatsLabel;
+
+    // A2D Quantization Stage Controls
+    private static CheckBox a2dEnableCheck;
+    private static ComboBox<String> a2dOutputModeCombo;
+    private static AdcDacSliderPane a2dSliderPane;
+    private static VBox a2dSectionContainer;
+    private static boolean updatingA2dModeCombo = false;
 
     // Right Visualization & Manager Controls
     private static StackPane previewHost;
@@ -519,6 +528,9 @@ public final class UI_Signal_FeedArtificial_Main {
             boolean hasWave = (n != null && n != WaveOption.NONE);
             waveParamsContainer.setVisible(hasWave);
             waveParamsContainer.setManaged(hasWave);
+            if (hasWave) {
+                ensureA2dWaveformMode();
+            }
             suggestSignalName(typeCombo.getValue());
             executePreview();
         });
@@ -745,6 +757,7 @@ public final class UI_Signal_FeedArtificial_Main {
         // Listeners for changes
         typeCombo.valueProperty().addListener((obs, o, n) -> {
             if (n != null) {
+                ensureA2dWaveformMode();
                 updateDynamicParamsView(n);
                 suggestSignalName(n);
                 executePreview();
@@ -754,6 +767,85 @@ public final class UI_Signal_FeedArtificial_Main {
         rateCombo.getEditor().textProperty().addListener((obs, o, n) -> updateCalculatedSamples());
         rateCombo.valueProperty().addListener((obs, o, n) -> updateCalculatedSamples());
         durationField.textProperty().addListener((obs, o, n) -> updateCalculatedSamples());
+
+        // A2D (Analog-to-Digital Converter) Quantization Section
+        a2dEnableCheck = new CheckBox("Enable A2D Quantization (ADC)");
+        a2dEnableCheck.setStyle("-fx-font-size: 11px; -fx-font-weight: bold; -fx-text-fill: #5cb3f0;");
+
+        a2dOutputModeCombo = new ComboBox<>();
+        a2dOutputModeCombo.getItems().addAll(
+                "Quantize Waveform → Voltage (float32 V)",
+                "Quantize Waveform → Digital Codes (uint32)",
+                "Slider Value → Voltage (float32 V)",
+                "Slider Value → Digital Code (uint32)"
+        );
+        a2dOutputModeCombo.setValue("Quantize Waveform → Voltage (float32 V)");
+        a2dOutputModeCombo.setMaxWidth(Double.MAX_VALUE);
+
+        a2dSliderPane = new AdcDacSliderPane("A2D CONVERTER (VOLTAGE ↔ DIGITAL)");
+
+        Label a2dHintLabel = new Label("Tip: Picking a Signal Type quantizes that waveform (try 2–4 Bits for steps); dragging Digital/Voltage sliders switches to Slider Value mode (DC level).");
+        a2dHintLabel.setWrapText(true);
+        a2dHintLabel.setStyle("-fx-font-size: 10px; -fx-opacity: 0.78;");
+
+        a2dSectionContainer = new VBox(6, a2dOutputModeCombo, a2dSliderPane, a2dHintLabel);
+        a2dSectionContainer.setVisible(false);
+        a2dSectionContainer.setManaged(false);
+
+        a2dEnableCheck.selectedProperty().addListener((obs, ov, enabled) -> {
+            a2dSectionContainer.setVisible(enabled);
+            a2dSectionContainer.setManaged(enabled);
+            if (!enabled) {
+                unitField.setText("V");
+            } else {
+                boolean digital = a2dOutputModeCombo.getValue() != null && a2dOutputModeCombo.getValue().contains("uint32");
+                unitField.setText(digital ? "counts" : "V");
+            }
+            executePreview();
+        });
+
+        a2dOutputModeCombo.setOnAction(e -> {
+            if (!updatingA2dModeCombo && a2dEnableCheck.isSelected()) {
+                boolean digital = a2dOutputModeCombo.getValue() != null && a2dOutputModeCombo.getValue().contains("uint32");
+                unitField.setText(digital ? "counts" : "V");
+                executePreview();
+            }
+        });
+
+        a2dSliderPane.setOnValueChanged((bits, vMin, vMax, voltage, code) -> {
+            if (!a2dEnableCheck.isSelected()) {
+                return;
+            }
+            boolean bitsOrRangeChanged = activeParams.getA2dBitDepth() != bits
+                    || Math.abs(activeParams.getA2dVMin() - vMin) > 1e-5f
+                    || Math.abs(activeParams.getA2dVMax() - vMax) > 1e-5f;
+
+            String currentMode = a2dOutputModeCombo.getValue();
+            boolean isSliderMode = currentMode != null && currentMode.contains("Slider Value");
+
+            if (!bitsOrRangeChanged && !isSliderMode) {
+                boolean digital = currentMode != null && currentMode.contains("uint32");
+                String targetMode = digital
+                        ? "Slider Value → Digital Code (uint32)"
+                        : "Slider Value → Voltage (float32 V)";
+                updatingA2dModeCombo = true;
+                try {
+                    a2dOutputModeCombo.setValue(targetMode);
+                } finally {
+                    updatingA2dModeCombo = false;
+                }
+                unitField.setText(digital ? "counts" : "V");
+                executePreview();
+                return;
+            }
+
+            if (isSliderMode || bitsOrRangeChanged) {
+                executePreview();
+            }
+        });
+
+        VBox a2dWrapper = new VBox(6, a2dEnableCheck, a2dSectionContainer);
+        a2dWrapper.setStyle("-fx-background-color: rgba(0,0,0,0.06); -fx-padding: 8; -fx-background-radius: 4; -fx-border-color: rgba(92,179,240,0.25); -fx-border-radius: 4;");
 
         panel.getChildren().addAll(
                 sectionTitle,
@@ -766,6 +858,7 @@ public final class UI_Signal_FeedArtificial_Main {
                 csvFileContainer,
                 nameUnitRow,
                 dynamicParamsContainer,
+                a2dWrapper,
                 rateDurRow,
                 samplesCountLabel,
                 new VBox(3, speedLabel, speedCombo),
@@ -1459,6 +1552,21 @@ public final class UI_Signal_FeedArtificial_Main {
             params.setCsvFile(activeParams.getCsvFile());
         }
 
+        // A2D Stage Configuration
+        if (a2dEnableCheck != null && a2dSliderPane != null) {
+            boolean enabled = a2dEnableCheck.isSelected();
+            params.setA2dEnabled(enabled);
+            params.setA2dBitDepth(a2dSliderPane.getBitDepth());
+            params.setA2dVMin(a2dSliderPane.getVMin());
+            params.setA2dVMax(a2dSliderPane.getVMax());
+            String mode = a2dOutputModeCombo != null ? a2dOutputModeCombo.getValue() : null;
+            boolean digital = mode != null && mode.contains("uint32");
+            boolean useSlider = mode != null && mode.contains("Slider Value");
+            params.setA2dOutputDigitalCodes(digital);
+            params.setA2dUseSliderValue(useSlider);
+            params.setA2dSliderVoltage(a2dSliderPane.getVoltage());
+        }
+
         // Type specific fields
         switch (params.getSignalType()) {
             case CONSTANT -> params.setOffset(Double.parseDouble(offsetField.getText().trim()));
@@ -1667,13 +1775,17 @@ public final class UI_Signal_FeedArtificial_Main {
         xAxis.setUpperBound(totalDur);
 
         NumberAxis yAxis = (NumberAxis) previewChart.getYAxis();
-        yAxis.setAutoRanging(false);
-        double minY = lastResult.min();
-        double maxY = lastResult.max();
-        double span = maxY - minY;
-        double padY = (span < 1e-6) ? (Math.abs(maxY) < 1e-6 ? 1.0 : Math.abs(maxY) * 0.2) : span * 0.15;
-        yAxis.setLowerBound(minY - padY);
-        yAxis.setUpperBound(maxY + padY);
+        if (activeParams != null && activeParams.isA2dEnabled() && activeParams.isA2dUseSliderValue()) {
+            applyA2dSliderYAxisBounds(yAxis);
+        } else {
+            yAxis.setAutoRanging(false);
+            double minY = lastResult.min();
+            double maxY = lastResult.max();
+            double span = maxY - minY;
+            double padY = (span < 1e-6) ? (Math.abs(maxY) < 1e-6 ? 1.0 : Math.abs(maxY) * 0.2) : span * 0.15;
+            yAxis.setLowerBound(minY - padY);
+            yAxis.setUpperBound(maxY + padY);
+        }
 
         int countToShow = (int) Math.round(time * rate);
         countToShow = Math.max(1, Math.min(countToShow, totalN));
@@ -2045,6 +2157,15 @@ public final class UI_Signal_FeedArtificial_Main {
         if (csvOptionCombo != null) {
             csvOptionCombo.setValue(CsvOption.NONE);
         }
+        if (a2dEnableCheck != null) {
+            a2dEnableCheck.setSelected(false);
+        }
+        if (a2dOutputModeCombo != null) {
+            a2dOutputModeCombo.setValue("Quantize Waveform → Voltage (float32 V)");
+        }
+        if (a2dSliderPane != null) {
+            a2dSliderPane.resetDefaults();
+        }
         updateFormulaContainerVisibility();
         updateCsvContainerVisibility();
         statusBanner.setVisible(false);
@@ -2057,7 +2178,68 @@ public final class UI_Signal_FeedArtificial_Main {
     // Chart, Table & Metrics Updates
     // =========================================================================
 
+    private static void ensureA2dWaveformMode() {
+        if (a2dEnableCheck == null || !a2dEnableCheck.isSelected() || a2dOutputModeCombo == null) {
+            return;
+        }
+        String currentMode = a2dOutputModeCombo.getValue();
+        if (currentMode != null && currentMode.contains("Slider Value")) {
+            boolean digital = currentMode.contains("uint32");
+            String targetMode = digital
+                    ? "Quantize Waveform → Digital Codes (uint32)"
+                    : "Quantize Waveform → Voltage (float32 V)";
+            updatingA2dModeCombo = true;
+            try {
+                a2dOutputModeCombo.setValue(targetMode);
+            } finally {
+                updatingA2dModeCombo = false;
+            }
+            if (unitField != null) {
+                unitField.setText(digital ? "counts" : "V");
+            }
+        }
+    }
+
+    private static void applyA2dSliderYAxisBounds(NumberAxis yAxis) {
+        if (yAxis == null || activeParams == null) {
+            return;
+        }
+        yAxis.setAutoRanging(false);
+        if (activeParams.isA2dOutputDigitalCodes()) {
+            long maxCode = NativeSignalBridge.maxDigitalCode(activeParams.getA2dBitDepth());
+            double pad = Math.max(0.5, maxCode * 0.05);
+            yAxis.setLowerBound(-pad);
+            yAxis.setUpperBound(maxCode + pad);
+            yAxis.setTickUnit(Math.max(1.0, (double) maxCode / 5.0));
+            yAxis.setLabel("Digital Code (uint32)");
+        } else {
+            double vMin = activeParams.getA2dVMin();
+            double vMax = activeParams.getA2dVMax();
+            double span = Math.max(1e-4, vMax - vMin);
+            double pad = span * 0.05;
+            yAxis.setLowerBound(vMin - pad);
+            yAxis.setUpperBound(vMax + pad);
+            yAxis.setTickUnit(span / 5.0);
+            yAxis.setLabel("Quantized Voltage (V)");
+        }
+    }
+
     private static void updateChartView(double[] samples, double sampleRate, String name, SignalType type) {
+        if (previewChart.getXAxis() instanceof NumberAxis xAxis) {
+            xAxis.setAutoRanging(true);
+        }
+        if (previewChart.getYAxis() instanceof NumberAxis yAxis) {
+            if (activeParams != null && activeParams.isA2dEnabled() && activeParams.isA2dUseSliderValue()) {
+                applyA2dSliderYAxisBounds(yAxis);
+            } else {
+                yAxis.setAutoRanging(true);
+                String unit = (activeParams != null && activeParams.isA2dEnabled() && activeParams.isA2dOutputDigitalCodes())
+                        ? "counts"
+                        : (activeParams != null ? activeParams.getUnit() : "V");
+                yAxis.setLabel("Value (" + unit + ")");
+            }
+        }
+
         XYChart.Series<Number, Number> series = new XYChart.Series<>();
         series.setName(name + " [" + type.getDisplayName() + "]");
 

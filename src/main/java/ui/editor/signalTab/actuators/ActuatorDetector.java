@@ -56,7 +56,11 @@ public final class ActuatorDetector {
                 if (mixer.isLineSupported(info)) {
                     String name = mInfo.getName();
                     if (!devices.contains(name)) {
-                        devices.add(name);
+                        if (name.toLowerCase(java.util.Locale.ROOT).contains("primary sound driver")) {
+                            devices.add(0, name);
+                        } else {
+                            devices.add(name);
+                        }
                     }
                 }
             }

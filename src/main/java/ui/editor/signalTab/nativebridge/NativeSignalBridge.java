@@ -1,10 +1,5 @@
 package ui.editor.signalTab.nativebridge;
 
-import java.io.File;
-import java.io.InputStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -24,28 +19,13 @@ public final class NativeSignalBridge {
 
     static {
         try {
-            // Attempt 1: Load from java.library.path or current working directory
-            try {
-                System.loadLibrary("astra_engine");
+            if (ProjectPathResolver.loadNativeLibrary(
+                    NativeSignalBridge.class,
+                    "astra_engine",
+                    "astra_engine.dll",
+                    null,
+                    "/native/win64")) {
                 available = nativeIsAvailable();
-            } catch (UnsatisfiedLinkError e1) {
-                // Attempt 2: Load directly from working directory file
-                File directFile = new File("astra_engine.dll");
-                if (directFile.exists()) {
-                    System.load(directFile.getAbsolutePath());
-                    available = nativeIsAvailable();
-                } else {
-                    // Attempt 3: Extract from JAR/resources to temporary directory
-                    try (InputStream in = NativeSignalBridge.class.getResourceAsStream("/native/win64/astra_engine.dll")) {
-                        if (in != null) {
-                            Path tempDll = Files.createTempFile("astra_engine_", ".dll");
-                            tempDll.toFile().deleteOnExit();
-                            Files.copy(in, tempDll, StandardCopyOption.REPLACE_EXISTING);
-                            System.load(tempDll.toAbsolutePath().toString());
-                            available = nativeIsAvailable();
-                        }
-                    }
-                }
             }
         } catch (Throwable t) {
             LOGGER.log(Level.WARNING, "Native Astra C++ Engine DLL could not be loaded. Falling back to Java execution.", t);

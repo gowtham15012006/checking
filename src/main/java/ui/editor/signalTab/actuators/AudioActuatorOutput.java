@@ -109,8 +109,8 @@ public final class AudioActuatorOutput {
         running.set(true);
         paused.set(false);
 
-        float targetAudioRate = (mode.get() == DeliveryMode.SIGNAL_PLAYBACK && currentSignal != null && currentSignal.sampleRate() > 0)
-                ? (float) currentSignal.sampleRate()
+        float targetAudioRate = (mode.get() == DeliveryMode.SIGNAL_PLAYBACK)
+                ? 44100.0f
                 : (float) sampleRate;
 
         AudioFormat speakerFormat = findSupportedSpeakerFormat(targetAudioRate);
@@ -119,7 +119,7 @@ public final class AudioActuatorOutput {
         }
 
         speakerLine = openSpeakerLine(targetSpeakerDevice, speakerFormat);
-        speakerLine.open(speakerFormat, 4096);
+        speakerLine.open(speakerFormat, 16384);
         speakerLine.start();
 
         final AudioFormat actualSpeakerFormat = speakerFormat;
@@ -202,13 +202,20 @@ public final class AudioActuatorOutput {
             double srcRate = currentSignal.sampleRate() > 0 ? currentSignal.sampleRate() : outputSampleRate;
             double resampleRatio = srcRate / (double) outputSampleRate;
 
-            // Compute peak amplitude for dynamic range normalization
+            // Compute peak amplitude & RMS so isolated mic start/stop clicks don't mute speech
             double maxAbs = 0.0;
+            double sumSq = 0.0;
             for (double s : srcSamples) {
                 double a = Math.abs(s);
                 if (a > maxAbs) maxAbs = a;
+                sumSq += s * s;
             }
-            if (maxAbs <= 0.0) maxAbs = 1000.0;
+            double rms = Math.sqrt(sumSq / srcSamples.length);
+            double normScale = maxAbs;
+            if (rms > 1e-4 && maxAbs > rms * 12.0) {
+                normScale = rms * 8.0;
+            }
+            if (normScale <= 0.0) normScale = 1000.0;
 
             double srcPos = 0.0;
             int bufferChunkSize = 512;
@@ -243,7 +250,7 @@ public final class AudioActuatorOutput {
                     double val = (1.0 - frac) * srcSamples[idx0] + frac * srcSamples[idx1];
 
                     // Noise-free linear scaling without square-wave clipping
-                    double norm = (val / maxAbs) * 0.95 * volumeGain;
+                    double norm = (val / normScale) * 0.95 * volumeGain;
                     norm = Math.max(-0.99, Math.min(0.99, norm));
                     short s = (short) (norm * 32767.0);
 

@@ -56,6 +56,10 @@ public final class SensorDetector {
                     "SimSensor (Windows Thermal Zone Driver Active)",
                     List.of("SimSensor (Windows Thermal Model)")
             );
+            case A2D_CONVERTER -> SourceAvailability.available(
+                    "Astra A2D (ADC) Converter Driver Active (C++ float32/uint32 Ring Buffer)",
+                    List.of("Astra A2D Hardware / Mock Channel")
+            );
             case CSV_REPLAY -> SourceAvailability.available("CSV File Replay engine ready for recorded data playback", List.of("Local Storage"));
             case AMBIENT_LIGHT -> SourceAvailability.notDetected("Ambient Light Sensor not detected on this laptop hardware.");
             case ACCELEROMETER -> SourceAvailability.notDetected("Accelerometer not detected on this laptop hardware.");

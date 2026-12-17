@@ -737,43 +737,13 @@ public final class SignalRegistry {
     // =========================================================================
 
     public static java.io.File getPrimaryHdf5File() {
-        java.io.File f1 = new java.io.File("published_signals.h5");
-        java.io.File f2 = new java.io.File("Signals_Base/published_signals.h5");
-        if (f2.exists() && (!f1.exists() || f1.getAbsolutePath().equals(f2.getAbsolutePath()))) {
-            return f2;
-        }
-        return f1;
+        return ui.editor.signalTab.nativebridge.ProjectPathResolver
+                .resolvePrimaryDataFile(SignalRegistry.class, "published_signals.h5");
     }
 
     public static List<java.io.File> getAllExistingHdf5Files() {
-        List<java.io.File> list = new ArrayList<>();
-        java.io.File primary = getPrimaryHdf5File();
-        list.add(primary);
-
-        Set<String> seen = new HashSet<>();
-        try {
-            seen.add(primary.getCanonicalPath());
-        } catch (Exception ignored) {
-            seen.add(primary.getAbsolutePath());
-        }
-
-        java.io.File[] candidates = new java.io.File[] {
-            new java.io.File("published_signals.h5"),
-            new java.io.File("Signals_Base/published_signals.h5"),
-            new java.io.File("../published_signals.h5"),
-            new java.io.File("../Signals_Base/published_signals.h5")
-        };
-        for (java.io.File f : candidates) {
-            try {
-                if (f.exists() && f.isFile()) {
-                    String canonical = f.getCanonicalPath();
-                    if (seen.add(canonical)) {
-                        list.add(f);
-                    }
-                }
-            } catch (Exception ignored) {}
-        }
-        return list;
+        return ui.editor.signalTab.nativebridge.ProjectPathResolver
+                .findAllExistingDataFiles(SignalRegistry.class, "published_signals.h5");
     }
 
     private static synchronized void persistUserSignals() {

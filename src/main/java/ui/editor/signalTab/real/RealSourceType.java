@@ -17,6 +17,7 @@ public enum RealSourceType {
     SERIAL("External Serial Device", "Serial / COM Port", 100.0, "°C", "🔌"),
     TCP_IP("TCP/IP Device", "Network Stream", 50.0, "val", "🌐"),
     TEMPERATURE_SENSOR("Temperature Sensor", "Thermal / Environmental", 10.0, "°C", "🌡"),
+    A2D_CONVERTER("A2D (ADC) Converter", "Custom Hardware / ADC", 50.0, "V", "🔌"),
     CSV_REPLAY("CSV / File Replay", "Recorded Feed", 100.0, "val", "📁");
 
     private final String displayName;

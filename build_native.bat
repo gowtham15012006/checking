@@ -15,18 +15,26 @@ if exist "%PROJECT_DIR%src\main\cpp" (
 )
 set "OUT_DLL=%PROJECT_DIR%astra_engine.dll"
 
-:: Find JAVA_HOME
+:: Find JAVA_HOME dynamically from environment, PATH (javac.exe), or installed JDK directories
 if not defined JAVA_HOME (
-    if exist "C:\Program Files\Java\jdk-25.0.4" (
-        set "JAVA_HOME=C:\Program Files\Java\jdk-25.0.4"
-    ) else if exist "C:\Program Files\Java\jdk-21" (
-        set "JAVA_HOME=C:\Program Files\Java\jdk-21"
-    ) else if exist "C:\Program Files\Java\jdk-17" (
-        set "JAVA_HOME=C:\Program Files\Java\jdk-17"
-    ) else (
-        echo [ERROR] JAVA_HOME is not set and default JDK directory not found.
-        exit /b 1
+    for /f "delims=" %%J in ('where javac 2^>nul') do (
+        if not defined JAVA_HOME (
+            for %%D in ("%%~dpJ..") do (
+                if exist "%%~fD\include\jni.h" set "JAVA_HOME=%%~fD"
+            )
+        )
     )
+)
+if not defined JAVA_HOME (
+    for /f "delims=" %%K in ('dir /b /ad /o-n "C:\Program Files\Java\jdk*" 2^>nul') do (
+        if not defined JAVA_HOME (
+            if exist "C:\Program Files\Java\%%K\include\jni.h" set "JAVA_HOME=C:\Program Files\Java\%%K"
+        )
+    )
+)
+if not defined JAVA_HOME (
+    echo [ERROR] JAVA_HOME is not set and no JDK with include\jni.h was found.
+    exit /b 1
 )
 
 echo Using JAVA_HOME: %JAVA_HOME%

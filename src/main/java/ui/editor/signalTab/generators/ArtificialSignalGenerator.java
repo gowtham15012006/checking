@@ -6,6 +6,8 @@ import java.util.Map;
 
 import ui.editor.signalTab.SignalRegistry;
 import ui.editor.signalTab.SignalRegistry.Signal;
+import ui.editor.signalTab.nativebridge.NativeSignalBridge;
+import ui.editor.signalTab.real.CompactSignalRingBuffer;
 
 /**
  * Coordinator and factory for artificial signal generation.
@@ -223,6 +225,40 @@ public final class ArtificialSignalGenerator {
                         default -> 0.0;
                     };
                     samples[i] += noiseVal;
+                }
+            }
+        }
+
+        // Apply A2D Quantization Stage if enabled (float32 voltages <-> uint32 digital codes via C++ AdcDacEngine)
+        if (params.isA2dEnabled()) {
+            float[] analogFloat = new float[samples.length];
+            if (params.isA2dUseSliderValue()) {
+                float sliderV = params.getA2dSliderVoltage();
+                java.util.Arrays.fill(analogFloat, sliderV);
+            } else {
+                for (int i = 0; i < samples.length; i++) {
+                    analogFloat[i] = (float) samples[i];
+                }
+            }
+            int bits = params.getA2dBitDepth();
+            float vMin = params.getA2dVMin();
+            float vMax = params.getA2dVMax();
+
+            int[] codes = NativeSignalBridge.convertVoltagesToCodes(analogFloat, vMin, vMax, bits);
+            float[] quantized = NativeSignalBridge.convertCodesToVoltages(codes, vMin, vMax, bits);
+
+            // Stage compact float32 + uint32 stream into C++ ring buffer
+            try (CompactSignalRingBuffer ring = new CompactSignalRingBuffer(samples.length)) {
+                ring.pushBatch(quantized, codes);
+            }
+
+            if (params.isA2dOutputDigitalCodes()) {
+                for (int i = 0; i < samples.length; i++) {
+                    samples[i] = (double) Integer.toUnsignedLong(codes[i]);
+                }
+            } else {
+                for (int i = 0; i < samples.length; i++) {
+                    samples[i] = quantized[i];
                 }
             }
         }

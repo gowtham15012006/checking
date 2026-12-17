@@ -67,6 +67,8 @@ import ui.editor.signalTab.SignalRegistry.Signal;
 import ui.editor.signalTab.SignalRegistry.SignalRegistryListener;
 import ui.editor.signalTab.SignalRegistry.Source;
 import ui.editor.signalTab.generators.SignalCsvUtil;
+import ui.editor.signalTab.nativebridge.AdcDacSliderPane;
+import ui.editor.signalTab.real.A2dSignalSource;
 import ui.editor.signalTab.real.CsvReplaySignalSource;
 import ui.editor.signalTab.real.KeyboardSignalSource;
 import ui.editor.signalTab.real.MicrophoneSignalSource;
@@ -242,6 +244,15 @@ public final class UI_Signal_FeedReal_Main {
     private static Button btnJumpThrottle;
     private static Button btnJumpFan;
     private static Button btnJumpHot;
+
+    // A2D (Analog-to-Digital Converter) Source Controls
+    private static AdcDacSliderPane a2dSliderPane;
+    private static ComboBox<A2dSignalSource.InputDriveMode> a2dDriveModeCombo;
+    private static ComboBox<String> a2dOutputModeCombo;
+    private static ComboBox<Integer> a2dRateCombo;
+    private static ComboBox<String> a2dDurationCombo;
+    private static TextField a2dSineFreqField;
+    private static Label a2dRingStatusLabel;
 
     public record SampleRow(int index, String time, String value) {
     }
@@ -912,6 +923,7 @@ public final class UI_Signal_FeedReal_Main {
             case SERIAL -> buildSerialConfig(avail);
             case TCP_IP -> buildTcpConfig(avail);
             case TEMPERATURE_SENSOR -> buildTemperatureConfig(avail);
+            case A2D_CONVERTER -> buildA2dConfig(avail);
             case CSV_REPLAY -> buildCsvReplayConfig(avail);
             default -> buildUnsupportedConfig(type, avail);
         }
@@ -1494,6 +1506,101 @@ public final class UI_Signal_FeedReal_Main {
         resetLiveTemperatureBadges();
     }
 
+    private static void buildA2dConfig(SourceAvailability avail) {
+        Label driveLbl = new Label("Analog Input Excitation Mode:");
+        driveLbl.getStyleClass().add("signal-compare-controls-label");
+        a2dDriveModeCombo = new ComboBox<>();
+        a2dDriveModeCombo.getItems().addAll(A2dSignalSource.InputDriveMode.values());
+        a2dDriveModeCombo.setValue(A2dSignalSource.InputDriveMode.MANUAL_SLIDER);
+        a2dDriveModeCombo.setMaxWidth(Double.MAX_VALUE);
+
+        Label freqLbl = new Label("Test Sine Frequency (Hz):");
+        freqLbl.setStyle("-fx-font-size: 10.5px; -fx-text-fill: #9aa5b1;");
+        a2dSineFreqField = new TextField("1.0");
+        a2dSineFreqField.setPrefWidth(70);
+        HBox sineFreqRow = new HBox(8, freqLbl, a2dSineFreqField);
+        sineFreqRow.setAlignment(Pos.CENTER_LEFT);
+        sineFreqRow.setVisible(false);
+        sineFreqRow.setManaged(false);
+
+        a2dDriveModeCombo.valueProperty().addListener((o, ov, nv) -> {
+            boolean isSine = (nv == A2dSignalSource.InputDriveMode.ANALOG_SINE_TEST);
+            sineFreqRow.setVisible(isSine);
+            sineFreqRow.setManaged(isSine);
+            if (sensorManager.getActiveSource() instanceof A2dSignalSource a2dSrc && nv != null) {
+                a2dSrc.setDriveMode(nv);
+            }
+        });
+
+        a2dSineFreqField.textProperty().addListener((o, ov, nv) -> {
+            try {
+                double hz = Double.parseDouble(nv.trim());
+                if (hz > 0 && sensorManager.getActiveSource() instanceof A2dSignalSource a2dSrc) {
+                    a2dSrc.setSineFrequencyHz(hz);
+                }
+            } catch (Exception ignored) {
+            }
+        });
+
+        Label outLbl = new Label("A2D Stream Output Mode:");
+        outLbl.getStyleClass().add("signal-compare-controls-label");
+        a2dOutputModeCombo = new ComboBox<>();
+        a2dOutputModeCombo.getItems().addAll(
+                "Quantized Voltage (float32 V)",
+                "Digital Codes (uint32 counts)"
+        );
+        a2dOutputModeCombo.setValue("Quantized Voltage (float32 V)");
+        a2dOutputModeCombo.setMaxWidth(Double.MAX_VALUE);
+        a2dOutputModeCombo.setOnAction(e -> {
+            boolean digital = a2dOutputModeCombo.getValue() != null && a2dOutputModeCombo.getValue().contains("uint32");
+            unitField.setText(digital ? "counts" : "V");
+            yAxis.setLabel(digital ? "Digital Code (uint32)" : "Quantized Voltage (V)");
+            if (sensorManager.getActiveSource() instanceof A2dSignalSource a2dSrc) {
+                a2dSrc.setOutputDigitalCodes(digital);
+            }
+        });
+
+        a2dSliderPane = new AdcDacSliderPane("A2D CONVERTER (VOLTAGE ↔ DIGITAL)");
+        a2dSliderPane.setOnValueChanged((bits, vMin, vMax, voltage, code) -> {
+            if (sensorManager.getActiveSource() instanceof A2dSignalSource a2dSrc) {
+                a2dSrc.setBitDepth(bits);
+                a2dSrc.setVoltageRange(vMin, vMax);
+                a2dSrc.setTargetVoltage(voltage);
+            }
+        });
+
+        Label rateLbl = new Label("Sampling Rate (Hz):");
+        rateLbl.getStyleClass().add("signal-compare-controls-label");
+        a2dRateCombo = new ComboBox<>();
+        a2dRateCombo.getItems().addAll(10, 20, 50, 100, 200, 500);
+        a2dRateCombo.setValue(50);
+
+        Label durLbl = new Label("Duration:");
+        durLbl.getStyleClass().add("signal-compare-controls-label");
+        a2dDurationCombo = new ComboBox<>();
+        a2dDurationCombo.getItems().addAll("Continuous (Manual Stop)", "5.0 s", "10.0 s", "30.0 s", "60.0 s");
+        a2dDurationCombo.setValue("Continuous (Manual Stop)");
+        a2dDurationCombo.setMaxWidth(Double.MAX_VALUE);
+
+        HBox rateDurRow = new HBox(8,
+                new VBox(2, rateLbl, a2dRateCombo),
+                new VBox(2, durLbl, a2dDurationCombo));
+        HBox.setHgrow(rateDurRow.getChildren().get(1), Priority.ALWAYS);
+
+        a2dRingStatusLabel = new Label("Ring Buffer (C++ float32 + uint32): Ready (0 / 16,384)");
+        a2dRingStatusLabel.setStyle("-fx-font-size: 10.5px; -fx-text-fill: #5cb3f0; -fx-padding: 4 6 4 6; -fx-background-color: rgba(255,255,255,0.04); -fx-border-color: #3e5062; -fx-border-radius: 3;");
+        a2dRingStatusLabel.setMaxWidth(Double.MAX_VALUE);
+
+        dynamicConfigContainer.getChildren().addAll(
+                driveLbl, a2dDriveModeCombo,
+                sineFreqRow,
+                outLbl, a2dOutputModeCombo,
+                a2dSliderPane,
+                rateDurRow,
+                a2dRingStatusLabel
+        );
+    }
+
     private static void updateLiveTemperatureBadges() {
         if (sensorManager.getActiveSource() instanceof TemperatureSignalSource tempSrc) {
             double currentC = tempSrc.getCurrentTempC();
@@ -1868,6 +1975,28 @@ public final class UI_Signal_FeedReal_Main {
                 }
                 yield src;
             }
+            case A2D_CONVERTER -> {
+                int bits = (a2dSliderPane != null) ? a2dSliderPane.getBitDepth() : 8;
+                float vMin = (a2dSliderPane != null) ? a2dSliderPane.getVMin() : 0.0f;
+                float vMax = (a2dSliderPane != null) ? a2dSliderPane.getVMax() : 5.0f;
+                float initV = (a2dSliderPane != null) ? a2dSliderPane.getVoltage() : 2.5f;
+                double rate = (a2dRateCombo != null && a2dRateCombo.getValue() != null) ? a2dRateCombo.getValue() : 50.0;
+                double dur = parseDuration(a2dDurationCombo != null ? a2dDurationCombo.getValue() : "Continuous");
+                boolean digital = a2dOutputModeCombo != null
+                        && a2dOutputModeCombo.getValue() != null
+                        && a2dOutputModeCombo.getValue().contains("uint32");
+
+                A2dSignalSource src = new A2dSignalSource(bits, vMin, vMax, initV, rate, dur, digital);
+                if (a2dDriveModeCombo != null && a2dDriveModeCombo.getValue() != null) {
+                    src.setDriveMode(a2dDriveModeCombo.getValue());
+                }
+                try {
+                    if (a2dSineFreqField != null) {
+                        src.setSineFrequencyHz(Double.parseDouble(a2dSineFreqField.getText().trim()));
+                    }
+                } catch (Exception ignored) {}
+                yield src;
+            }
             default -> new UnsupportedHardwareSource(type);
         };
     }
@@ -1914,6 +2043,20 @@ public final class UI_Signal_FeedReal_Main {
 
                 if (sourceCombo.getValue() == RealSourceType.TEMPERATURE_SENSOR) {
                     updateLiveTemperatureBadges();
+                } else if (sourceCombo.getValue() == RealSourceType.A2D_CONVERTER
+                        && sensorManager.getActiveSource() instanceof A2dSignalSource a2dSrc) {
+                    var ring = a2dSrc.getRingBuffer();
+                    if (a2dRingStatusLabel != null) {
+                        a2dRingStatusLabel.setText(String.format(
+                                Locale.ROOT,
+                                "Ring Buffer (%s): %,d / %,d | Written: %,d | RAM: %,d B",
+                                ring.isNativeBacked() ? "C++ Native" : "Java Fallback",
+                                ring.size(), ring.capacity(), ring.totalWritten(), ring.memoryBytes()
+                        ));
+                    }
+                    if (a2dSliderPane != null && a2dSrc.getDriveMode() == A2dSignalSource.InputDriveMode.ANALOG_SINE_TEST) {
+                        a2dSliderPane.displayLiveTelemetry(a2dSrc.getLastQuantizedVoltage(), a2dSrc.getLastDigitalCode());
+                    }
                 }
 
                 // Update basic live statistics
@@ -2221,6 +2364,7 @@ public final class UI_Signal_FeedReal_Main {
             case SERIAL -> "Serial Hardware";
             case TCP_IP -> "Network TCP";
             case TEMPERATURE_SENSOR -> "Temperature";
+            case A2D_CONVERTER -> "A2D ADC";
             case CSV_REPLAY -> "Replay Log";
             default -> "Sensor";
         };
@@ -2374,6 +2518,7 @@ public final class UI_Signal_FeedReal_Main {
             case MOUSE -> "🖱️";
             case TOUCHPAD -> "📱";
             case SERIAL -> "🔌";
+            case A2D_CONVERTER -> "🔌";
             case TCP_IP -> "🌐";
             case CSV_REPLAY -> "📁";
             default -> "📡";
